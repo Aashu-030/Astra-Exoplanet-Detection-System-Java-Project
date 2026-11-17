@@ -141,7 +141,27 @@ public class FitsLightCurveReader {
             int activeMask = (mission == Mission.KEPLER) ? QualityFlags.KEPLER_DEFAULT_BITMASK :
                     (mission == Mission.TESS) ? QualityFlags.TESS_DEFAULT_BITMASK : 0;
 
-            double bjdOffset = convertToAbsoluteBjd ? mission.getBjdOffset() : 0.0;
+            Header tableHeader = tableHdu.getHeader();
+            double bjdRefI = tableHeader.getDoubleValue("BJDREFI",
+                    primaryHeader.getDoubleValue("BJDREFI", mission.getBjdOffset()));
+            double bjdRefF = tableHeader.getDoubleValue("BJDREFF",
+                    primaryHeader.getDoubleValue("BJDREFF", 0.0));
+            String timeSys = tableHeader.getStringValue("TIMESYS");
+            if (timeSys == null) {
+                timeSys = primaryHeader.getStringValue("TIMESYS");
+            }
+            if (timeSys == null) {
+                timeSys = "TDB";
+            }
+            String timeUnit = tableHeader.getStringValue("TIMEUNIT");
+            if (timeUnit == null) {
+                timeUnit = tableHeader.getStringValue("TUNIT" + (timeCol + 1));
+            }
+            if (timeUnit == null) {
+                timeUnit = "d";
+            }
+
+            double bjdOffset = convertToAbsoluteBjd ? (bjdRefI + bjdRefF) : 0.0;
 
             List<Double> cleanTimes = new ArrayList<>(nRows);
             List<Double> cleanFluxes = new ArrayList<>(nRows);
@@ -196,6 +216,10 @@ public class FitsLightCurveReader {
                     fluxType.name(),
                     fluxUnit,
                     convertToAbsoluteBjd ? "BJD" : mission.getTimeFormatName(),
+                    timeSys,
+                    timeUnit,
+                    bjdRefI,
+                    bjdRefF,
                     timeArr[0],
                     timeArr[timeArr.length - 1],
                     nRows,

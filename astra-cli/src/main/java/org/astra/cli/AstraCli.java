@@ -5,12 +5,20 @@ import org.astra.astronomy.fits.FitsLightCurveReader;
 import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.astronomy.model.ObservationMetadata;
 import org.astra.core.model.LightCurve;
+import org.astra.core.preprocessing.LightCurvePreprocessor;
+import org.astra.core.preprocessing.ObservationSegment;
+import org.astra.core.preprocessing.PreprocessedLightCurve;
+import org.astra.core.preprocessing.PreprocessedLightCurveExporter;
+import org.astra.core.preprocessing.PreprocessingConfig;
+import org.astra.core.preprocessing.PreprocessingStatistics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.DoubleSummaryStatistics;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Headless CLI Entry Point for ASTRA.
@@ -60,6 +68,17 @@ public class AstraCli {
             return;
         }
 
+        if ("preprocess-fits".equalsIgnoreCase(args[0])) {
+            if (args.length < 2) {
+                System.err.println("Error: preprocess-fits requires a FITS file path.");
+                System.err.println("Usage: astra-cli preprocess-fits <path-to-fits-file> [export-csv-path]");
+                return;
+            }
+            String exportPath = (args.length >= 3) ? args[2] : null;
+            executePreprocessFits(args[1], exportPath);
+            return;
+        }
+
         System.err.println("Unknown command: " + args[0]);
         printHelp();
     }
@@ -67,11 +86,12 @@ public class AstraCli {
     private static void printHelp() {
         System.out.println("Usage: astra-cli [command] [options]");
         System.out.println("Commands:");
-        System.out.println("  load-fits <path>         Load and summarize an astronomical FITS light curve");
-        System.out.println("  load-csv <path> [target] Load and summarize a CSV light curve");
-        System.out.println("  demo                     Run a baseline synthetic light-curve demonstration");
-        System.out.println("  --version                Print version information");
-        System.out.println("  --help                   Display this help dialog");
+        System.out.println("  load-fits <path>                Load and summarize an astronomical FITS light curve");
+        System.out.println("  preprocess-fits <path> [outCsv] Run transit-preserving preprocessing on a FITS file");
+        System.out.println("  load-csv <path> [target]        Load and summarize a CSV light curve");
+        System.out.println("  demo                            Run a baseline synthetic light-curve demonstration");
+        System.out.println("  --version                       Print version information");
+        System.out.println("  --help                          Display this help dialog");
     }
 
     private static void executeDemo() {
@@ -98,26 +118,96 @@ public class AstraCli {
             System.out.println("Target Identifier:      " + meta.targetId());
             System.out.println("Astronomical Mission:   " + meta.mission().getDisplayName());
             System.out.println("Object Name:            " + meta.objectName());
-            System.out.println("RA / Dec (deg):         " + String.format("%.5f, %.5f", meta.raDegrees(), meta.decDegrees()));
-            System.out.println("Apparent Magnitude:     " + String.format("%.2f", meta.keplerOrTessMag()));
+            System.out.println("RA / Dec (deg):         " + String.format(Locale.US, "%.5f, %.5f", meta.raDegrees(), meta.decDegrees()));
+            System.out.println("Apparent Magnitude:     " + String.format(Locale.US, "%.2f", meta.keplerOrTessMag()));
             System.out.println("Extracted Flux Type:    " + meta.fluxType() + " (" + meta.fluxUnit() + ")");
-            System.out.println("Timing Standard:        " + meta.timeStandard());
+            System.out.println("Timing Standard:        " + meta.timeStandard() + " (" + meta.timeSys() + ", unit=" + meta.timeUnit() + ")");
+            System.out.println("BJD Reference Offset:   " + String.format(Locale.US, "%.1f + %.6f", meta.bjdRefI(), meta.bjdRefF()));
             System.out.println("Total Recorded Frames:  " + meta.totalFrames());
             System.out.println("Valid Filtered Epochs:  " + lc.size());
-            System.out.println("Observation Start:      " + String.format("%.6f %s", meta.startTimeBjd(), meta.timeStandard()));
-            System.out.println("Observation End:        " + String.format("%.6f %s", meta.endTimeBjd(), meta.timeStandard()));
-            System.out.println("Observation Baseline:   " + String.format("%.4f days", meta.endTimeBjd() - meta.startTimeBjd()));
+            System.out.println("Observation Start:      " + String.format(Locale.US, "%.6f %s", meta.startTimeBjd(), meta.timeStandard()));
+            System.out.println("Observation End:        " + String.format(Locale.US, "%.6f %s", meta.endTimeBjd(), meta.timeStandard()));
+            System.out.println("Observation Baseline:   " + String.format(Locale.US, "%.4f days", meta.endTimeBjd() - meta.startTimeBjd()));
 
             DoubleSummaryStatistics stats = new DoubleSummaryStatistics();
             for (int i = 0; i < lc.size(); i++) {
                 stats.accept(lc.getFluxAt(i));
             }
-            System.out.println("Flux Mean:              " + String.format("%.4f %s", stats.getAverage(), meta.fluxUnit()));
-            System.out.println("Flux Min / Max:         " + String.format("%.4f / %.4f %s", stats.getMin(), stats.getMax(), meta.fluxUnit()));
+            System.out.println("Flux Mean:              " + String.format(Locale.US, "%.4f %s", stats.getAverage(), meta.fluxUnit()));
+            System.out.println("Flux Min / Max:         " + String.format(Locale.US, "%.4f / %.4f %s", stats.getMin(), stats.getMax(), meta.fluxUnit()));
             System.out.println("============================================\n");
         } catch (Exception ex) {
             log.error("Failed to load FITS file: {}", ex.getMessage(), ex);
             System.err.println("FITS Ingestion Error: " + ex.getMessage());
+        }
+    }
+
+    private static void executePreprocessFits(String pathStr, String exportCsvStr) {
+        try {
+            Path path = Paths.get(pathStr);
+            FitsLightCurveReader reader = new FitsLightCurveReader();
+            AstronomicalDataSet dataset = reader.read(path);
+            ObservationMetadata meta = dataset.getMetadata();
+
+            LightCurvePreprocessor preprocessor = new LightCurvePreprocessor();
+            PreprocessingConfig config = PreprocessingConfig.defaultTransitPreserving();
+            PreprocessedLightCurve result = preprocessor.process(dataset.getLightCurve(), config);
+            PreprocessingStatistics stats = result.getStatistics();
+
+            System.out.println("\n=== ASTRA Phase 3A Scientific Preprocessing Report ===");
+            System.out.println("Data Provenance:        REAL ASTRONOMICAL OBSERVATION (" + meta.mission().getDisplayName() + ")");
+            System.out.println("Target Identifier:      " + meta.targetId());
+            System.out.println("Timing Reference:       " + meta.timeStandard() + " (" + meta.timeSys() + ", BJDREFI=" + String.format(Locale.US, "%.1f", meta.bjdRefI()) + ")");
+            System.out.println("Pipeline Config:        upperSigma=" + config.upperSigmaClip() + ", lowerSigma=" + config.lowerSigmaClip()
+                    + ", protectDips=" + config.protectConsecutiveDips() + ", gapDays=" + config.gapThresholdDays()
+                    + ", detrendWinDays=" + config.detrendWindowDays());
+            System.out.println("Input Quality-Filtered: " + stats.inputEpochCount() + " epochs (from " + meta.totalFrames() + " raw FITS frames)");
+            System.out.println("Valid Clean Epochs:     " + stats.validEpochCount() + " epochs");
+            System.out.println("Rejected Outliers:      " + stats.rejectedOutlierCount() + " epochs");
+            System.out.println("Contiguous Segments:    " + stats.segmentCount());
+            System.out.println("Median Cadence:         " + String.format(Locale.US, "%.6f days (%.2f min)", stats.medianCadenceDays(), stats.medianCadenceDays() * 1440.0));
+            System.out.println("Raw Median Flux:        " + String.format(Locale.US, "%.4f %s", stats.rawMedianFlux(), meta.fluxUnit()));
+            System.out.println("Raw MAD / Robust Sigma: " + String.format(Locale.US, "%.4f / %.4f %s", stats.rawMadFlux(), stats.rawRobustSigmaFlux(), meta.fluxUnit()));
+            System.out.println("Normalized Median:      " + String.format(Locale.US, "%.6f (relative flux)", stats.normalizedMedianFlux()));
+            System.out.println("Normalized Robust Sig:  " + String.format(Locale.US, "%.6f (%.1f ppm)", stats.normalizedRobustSigma(), stats.normalizedRobustSigma() * 1e6));
+            System.out.println("Detrended Median:       " + String.format(Locale.US, "%.6f (relative flux)", stats.detrendedMedianFlux()));
+            System.out.println("Detrended MAD / Sigma:  " + String.format(Locale.US, "%.6f / %.6f (%.1f ppm)", stats.detrendedMadFlux(), stats.detrendedRobustSigma(), stats.detrendedRobustSigma() * 1e6));
+            System.out.println("Point-to-Point Scatter: " + String.format(Locale.US, "%.2f ppm", stats.pointToPointSigmaPpm()));
+
+            boolean[] mask = result.getOutlierMask();
+            double[] times = result.getFullTimestamps();
+            double[] norm = result.getFullNormalizedFlux();
+            double[] base = result.getFullTrendBaseline();
+            if (stats.rejectedOutlierCount() > 0) {
+                System.out.println("\n--- Rejected Outlier Sample Report ---");
+                for (int i = 0; i < mask.length; i++) {
+                    if (mask[i]) {
+                        double residPpm = (norm[i] - base[i]) * 1e6;
+                        System.out.println(String.format(Locale.US, "  Index %4d | BJD %.6f | NormFlux %.6f | Trend %.6f | Residual %+.1f ppm",
+                                i, times[i], norm[i], base[i], residPpm));
+                    }
+                }
+            } else {
+                System.out.println("\n--- Rejected Outlier Sample Report: 0 post-quality-mask outliers rejected ---");
+            }
+
+            List<ObservationSegment> segs = result.getSegments();
+            System.out.println("\n--- Contiguous Segment Breakdown ---");
+            for (ObservationSegment seg : segs) {
+                System.out.println(String.format(Locale.US, "  Segment %d: indices [%d..%d] (%d pts), BJD [%.6f .. %.6f] (%.4f d), gapBefore=%.4f d",
+                        seg.segmentIndex(), seg.startIndex(), seg.endIndex(), seg.pointCount(),
+                        seg.startTimeBjd(), seg.endTimeBjd(), seg.durationDays(), seg.gapBeforeDays()));
+            }
+            System.out.println("======================================================\n");
+
+            if (exportCsvStr != null && !exportCsvStr.isBlank()) {
+                Path outPath = Paths.get(exportCsvStr);
+                PreprocessedLightCurveExporter.exportFullTableCsv(result, outPath);
+                System.out.println("Exported preprocessed numerical table to: " + outPath.toAbsolutePath());
+            }
+        } catch (Exception ex) {
+            log.error("Failed to preprocess FITS file: {}", ex.getMessage(), ex);
+            System.err.println("FITS Preprocessing Error: " + ex.getMessage());
         }
     }
 
@@ -133,14 +223,14 @@ public class AstraCli {
             System.out.println("\n=== ASTRA CSV Light Curve Summary ===");
             System.out.println("Target Identifier:      " + meta.targetId());
             System.out.println("Valid Filtered Epochs:  " + lc.size());
-            System.out.println("Time Span:              " + String.format("%.6f -> %.6f %s", meta.startTimeBjd(), meta.endTimeBjd(), meta.timeStandard()));
+            System.out.println("Time Span:              " + String.format(Locale.US, "%.6f -> %.6f %s", meta.startTimeBjd(), meta.endTimeBjd(), meta.timeStandard()));
 
             DoubleSummaryStatistics stats = new DoubleSummaryStatistics();
             for (int i = 0; i < lc.size(); i++) {
                 stats.accept(lc.getFluxAt(i));
             }
-            System.out.println("Flux Mean:              " + String.format("%.6f", stats.getAverage()));
-            System.out.println("Flux Min / Max:         " + String.format("%.6f / %.6f", stats.getMin(), stats.getMax()));
+            System.out.println("Flux Mean:              " + String.format(Locale.US, "%.6f", stats.getAverage()));
+            System.out.println("Flux Min / Max:         " + String.format(Locale.US, "%.6f / %.6f", stats.getMin(), stats.getMax()));
             System.out.println("=====================================\n");
         } catch (Exception ex) {
             log.error("Failed to load CSV file: {}", ex.getMessage(), ex);

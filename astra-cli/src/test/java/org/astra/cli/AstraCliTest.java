@@ -51,4 +51,25 @@ class AstraCliTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("Should execute preprocess-fits on authentic Kepler-10 observation")
+    void testCliPreprocessFits() throws Exception {
+        Path fitsPath = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr010666592-2009131105131_llc.fits");
+        if (java.nio.file.Files.exists(fitsPath)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            PrintStream origOut = System.out;
+            try {
+                System.setOut(new PrintStream(out));
+                AstraCli.main(new String[]{"preprocess-fits", fitsPath.toString()});
+                String output = out.toString();
+                assertTrue(output.contains("ASTRA Phase 3A Scientific Preprocessing Report"));
+                assertTrue(output.contains("REAL ASTRONOMICAL OBSERVATION (Kepler)"));
+                assertTrue(output.contains("KIC 10666592"));
+                assertTrue(output.contains("Point-to-Point Scatter:"));
+            } finally {
+                System.setOut(origOut);
+            }
+        }
+    }
 }

@@ -5,6 +5,10 @@ import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.astronomy.model.Mission;
 import org.astra.astronomy.model.ObservationMetadata;
 import org.astra.core.model.LightCurve;
+import org.astra.core.preprocessing.LightCurvePreprocessor;
+import org.astra.core.preprocessing.PreprocessedLightCurve;
+import org.astra.core.preprocessing.PreprocessedLightCurveExporter;
+import org.astra.core.preprocessing.PreprocessingStatistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -54,6 +58,10 @@ class FitsLightCurveReaderTest {
                 "Target ID should reflect KIC 10666592");
         assertEquals("PDCSAP", meta.fluxType());
         assertEquals("BJD", meta.timeStandard());
+        assertEquals(2454833.0, meta.bjdRefI(), 1e-6, "Kepler BJDREFI must be 2454833.0");
+        assertEquals(0.0, meta.bjdRefF(), 1e-6, "Kepler BJDREFF must be 0.0");
+        assertNotNull(meta.timeSys(), "TIMESYS must be populated");
+        assertNotNull(meta.timeUnit(), "TIMEUNIT must be populated");
 
         // Verify Real Kepler Q0 observations
         assertTrue(lc.size() > 400, "Kepler Q0 long cadence should have >400 valid epochs, found: " + lc.size());
@@ -124,5 +132,31 @@ class FitsLightCurveReaderTest {
         Files.createFile(emptyFits);
 
         assertThrows(SecurityException.class, () -> reader.read(emptyFits));
+    }
+
+    @Test
+    @DisplayName("Should run full scientific preprocessing pipeline on authentic Kepler-10 FITS")
+    void testPreprocessRealKepler10Fits(@TempDir Path tempDir) throws Exception {
+        URL resource = getClass().getResource("/fits/kplr010666592-2009131105131_llc.fits");
+        assertNotNull(resource);
+        Path fitsPath = Path.of(resource.toURI());
+
+        AstronomicalDataSet dataset = reader.read(fitsPath);
+        LightCurvePreprocessor preprocessor = new LightCurvePreprocessor();
+        PreprocessedLightCurve result = preprocessor.process(dataset.getLightCurve());
+
+        PreprocessingStatistics stats = result.getStatistics();
+        assertEquals(469, stats.inputEpochCount(), "Kepler-10 Q0 input epoch count must be 469");
+        assertTrue(stats.validEpochCount() >= 460 && stats.validEpochCount() <= 469);
+        assertEquals(1.0, stats.normalizedMedianFlux(), 1e-4);
+        assertEquals(1.0, stats.detrendedMedianFlux(), 1e-4);
+        // Kepler-10 is a bright Kp=9.71 star; Q0 long-cadence p2p noise is ~60-150 ppm
+        assertTrue(stats.pointToPointSigmaPpm() > 20.0 && stats.pointToPointSigmaPpm() < 300.0,
+                "Kepler-10 p2p scatter in ppm should be realistic, found: " + stats.pointToPointSigmaPpm());
+
+        Path exported = tempDir.resolve("kepler10_q0_preprocessed.csv");
+        PreprocessedLightCurveExporter.exportFullTableCsv(result, exported);
+        assertTrue(Files.exists(exported));
+        assertTrue(Files.size(exported) > 10_000);
     }
 }

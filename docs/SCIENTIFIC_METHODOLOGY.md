@@ -26,17 +26,43 @@ Where:
 - $i$: Orbital inclination relative to the line of sight.
 - $b = \frac{a \cos i}{R_*}$: Impact parameter ($0 \le b < 1 + k$ for a transit to occur).
 
-## 3. Light Curve Preprocessing Pipeline
+## 3. Light Curve Preprocessing Pipeline & Transit Preservation
 
-Stellar light curves from space telescopes (Kepler/TESS) contain instrumental systematic trends, thermal drifts, and intrinsic stellar variability (e.g. starspots, rotation, solar-like oscillations).
+Stellar light curves from space telescopes (Kepler/TESS) contain instrumental systematic trends, spacecraft thermal settling after Earth-point data downlinks, cosmic-ray spikes, stellar flares, and low-frequency rotational variability from starspots.
 
-The preprocessing workflow:
-1. **Quality Flag Filtering**: Reject epochs flagged by NASA pipelines (e.g., thruster firings, cosmic ray hits, earth-shine contamination).
-2. **Sigma-Clipping**: Robust iterative removal of positive outliers (flares) and unflagged instrumental spikes.
-3. **Detrending**: 
-   - Moving median filter with window size calibrated to exceed typical transit durations ($w \gg T_{dur}$, usually 2-3 days).
-   - Spline or Gaussian Process detrending to preserve transit shape while eliminating red noise.
-4. **Flux Normalization**: Centering relative out-of-transit flux to unity ($\mu = 1.0$).
+### 3.1 Mathematical Formulation of the ASTRA Preprocessing Pipeline
+
+1. **Barycentric Time Alignment**:
+   Timestamps $t_i$ are verified for strict monotonicity ($t_i \ge t_{i-1}$) and converted to Barycentric Julian Date ($\text{BJD}_{\text{TDB}}$) using official FITS header reference keywords:
+   $$\text{BJD}_i = t_i + \text{BJDREFI} + \text{BJDREFF}$$
+2. **Observational Gap Detection & Segment Partitioning**:
+   Whenever $\Delta t_i = t_i - t_{i-1} > \Delta t_{\text{gap}}$ (default $0.25\text{ days} = 6\text{ hours}$), the time series is split into independent contiguous segments $S_k$. Detrending and adjacency checks never bridge across gap boundaries.
+3. **Robust Flux Normalization**:
+   Given raw calibrated flux $F_i$ (in $\text{e}^-/\text{s}$) with uncertainty $\sigma_{F,i}$, we compute the global sample median $M_F = \text{median}(F)$ and normalize to dimensionless relative flux centered at unity:
+   $$\tilde{F}_i = \frac{F_i}{M_F}, \quad \sigma_{\tilde{F},i} = \frac{\sigma_{F,i}}{M_F}$$
+4. **Robust Noise Estimation via MAD & Point-to-Point Differences**:
+   The Median Absolute Deviation (MAD) and Gaussian-equivalent standard deviation are defined as:
+   $$\text{MAD}(x) = \text{median}\left(|x_i - \text{median}(x)|\right), \quad \hat{\sigma}_{\text{MAD}} = 1.4826022 \times \text{MAD}(x)$$
+   To estimate high-frequency white photometric noise independently of slow stellar trends or deep transits, ASTRA also computes the first-difference point-to-point scatter:
+   $$\hat{\sigma}_{\text{p2p}} = \frac{1.4826022}{\sqrt{2}} \, \text{median}\left(|\tilde{F}_{i+1} - \tilde{F}_i|\right)$$
+5. **Segment-Bounded Sliding Median Trend Estimation**:
+   Within each contiguous segment $S_k$, the low-frequency stellar continuum $B_i$ at timestamp $t_i$ is estimated as the median of unmasked normalized flux samples within a symmetric temporal window of full width $W_{\text{detrend}}$:
+   $$B_i = \text{median}\left\{ \tilde{F}_j \;\middle|\; j \in S_k,\, |t_j - t_i| \le \frac{W_{\text{detrend}}}{2},\, \text{unmasked}(j) \right\}$$
+6. **Transit-Preserving Asymmetric Outlier Masking**:
+   On the detrended residuals $r_i = \tilde{F}_i - B_i$:
+   - **Positive excursions** (stellar flares, cosmic rays) are rejected when $r_i > +\kappa_{\text{upper}} \hat{\sigma}$ (default $\kappa_{\text{upper}} = 4.0$).
+   - **Negative excursions** use an asymmetric threshold $-\kappa_{\text{lower}} \hat{\sigma}$ (default $\kappa_{\text{lower}} = 10.0$). Furthermore, when `protectConsecutiveDips` is enabled, any negative excursion whose immediate neighbor within $S_k$ also dips below $-2.5\hat{\sigma}$ is recognized as a temporally coherent astrophysical transit rather than a single-cadence instrumental drop-out, and is protected from masking.
+7. **Trend Division & Uncertainty Propagation**:
+   After re-evaluating $B_i$ excluding masked outliers, the final detrended relative flux is:
+   $$F_{\text{det},i} = \frac{\tilde{F}_i}{B_i}, \quad \sigma_{\text{det},i} = \frac{\sigma_{\tilde{F},i}}{B_i}$$
+
+### 3.2 Conditions Under Which Preprocessing Can Distort or Erase Transits
+
+A visually flatter light curve is **not** automatically a scientifically superior light curve. Over-aggressive detrending or symmetric clipping can degrade or erase real planetary signals under the following regimes:
+- **Window Width Comparable to Transit Duration ($W_{\text{detrend}} \lesssim 3 T_{\text{dur}}$)**: Because the sample median has a breakdown point of $50\%$, if in-transit points occupy more than $50\%$ of the sliding window ($W_{\text{detrend}} < 2 T_{\text{dur}}$), the baseline $B_i$ tracks directly into the transit floor, completely erasing the transit depth ($\delta_{\text{recovered}} \to 0$). Even for $2 T_{\text{dur}} < W_{\text{detrend}} < 5 T_{\text{dur}}$, upward shift of the order statistics inside the window induces partial depth attenuation. **Rule**: Always configure $W_{\text{detrend}} \ge 10 T_{\text{dur}}$ (e.g., $W_{\text{detrend}} \ge 2.0\text{ days}$ for typical $2\text{--}5\text{ hour}$ transits).
+- **Symmetric Lower Sigma Clipping ($\kappa_{\text{lower}} \le 4\sigma$)**: A hot Jupiter with a $1\%$ ($10,000\text{ ppm}$) transit depth around a bright star with $100\text{ ppm}$ noise produces a $-100\sigma$ downward excursion. Symmetric $3\sigma$ or $5\sigma$ clipping will delete every in-transit point. Asymmetric clipping ($\kappa_{\text{lower}} \ge 10\sigma$) plus consecutive-cadence dip protection prevents this failure mode.
+- **Ultra-Short Cadence / Grazing Transits**: If an observation has very coarse time sampling (e.g., $\Delta t \ge T_{\text{dur}}$, so a transit only spans $1$ data point) AND exceeds $-\kappa_{\text{lower}}\hat{\sigma}$, consecutive-dip protection cannot distinguish the single-point transit from a single-cadence instrumental drop-out.
+- **Segment Edge Artifacts**: When a planetary transit occurs immediately adjacent to an observational gap boundary, the one-sided effective window is halved ($W_{\text{eff}} \approx W_{\text{detrend}} / 2$), doubling the local fraction of in-transit points inside the window.
 
 ## 4. Signal Detection: Box-Least-Squares (BLS)
 

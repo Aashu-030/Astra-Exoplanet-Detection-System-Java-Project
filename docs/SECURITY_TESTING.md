@@ -25,13 +25,17 @@ ASTRA incorporates automated defensive tests directly within the Maven test life
 ### Direct & Transitive Dependency Audit
 Direct dependencies in ASTRA:
 1. `nom-tam-fits:1.19.0` (HEASARC authoritative FITS library).
-2. `postgresql:42.7.2` (PostgreSQL JDBC driver).
+2. `postgresql:42.7.14` (PostgreSQL JDBC driver — upgraded from `42.7.2` to remediate `GHSA-98qh-xjc8-98pq`).
 3. `openjfx:21.0.2` (`javafx-controls`, `javafx-fxml`, `javafx-graphics`).
 4. `slf4j-api:2.0.12` & `logback-classic:1.5.3` (Logging).
 5. `junit-jupiter:5.10.2` (Testing framework).
 
-**Vulnerability Findings**:
-- No known critical or high CVEs identified in the pinned dependency set.
+**Vulnerability Scan Execution & Findings**:
+- **CycloneDX SBOM Generation**: Executed via `org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom` producing `target/bom.json` and `target/bom.xml` (23 catalogued components).
+- **OWASP Dependency-Check Status**: Attempted execution via `org.owasp:dependency-check-maven:13.0.0:check`. The scan could not complete a fresh NVD database synchronization because the unauthenticated NVD API (`services.nvd.nist.gov`) rate-limited / threw `UpdateException`. In accordance with strict engineering rules, we report this OWASP NVD scan as **incomplete**.
+- **OSV.dev Automated Vulnerability Audit**: Audited all 23 SBOM components against the authoritative Google OSV.dev vulnerability database (`api.osv.dev/v1/query`).
+  - Identified 1 vulnerability in initial baseline: `org.postgresql:postgresql:42.7.2` (`GHSA-98qh-xjc8-98pq`, SCRAM PBKDF2 CPU exhaustion DoS).
+  - **Remediation**: Upgraded `org.postgresql:postgresql` to `42.7.14` in `pom.xml` and re-verified against OSV.dev — **0 vulnerabilities found** across all 23 direct and transitive dependencies.
 - All dependencies are retrieved directly from Maven Central (`https://repo.maven.apache.org/maven2`).
 
 ---
