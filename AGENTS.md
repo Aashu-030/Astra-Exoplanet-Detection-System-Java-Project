@@ -19,7 +19,13 @@ This document governs all future AI agent sessions and human contributors workin
 - **Preservation of External Projects**: Work strictly within `C:\astra` (or project root). Never modify files outside this project directory.
 - **Zero Secrets**: Do not commit database passwords, API tokens, or local credentials to source control.
 
-## 4. Maintenance of Progress Tracking
+## 4. Security & Safety Rules
+- **Defense in Depth**: Always apply `SecurePathValidator`, `NumericalBoundsValidator`, and `SecureNetworkPolicy` when accepting filenames, light-curve data, or remote URLs.
+- **Strict HTTPS & Host Restrictions**: Never make network requests to arbitrary user-supplied URLs. Network operations must target whitelisted NASA / MAST domains only.
+- **Never Disable Security Checks**: Do not comment out, weaken, or bypass path traversal checks, TLS validation, or numerical bounds assertions for convenience or quick fixes.
+- **No Credentials in Code**: Database configurations must read from external environment variables or property files; never hardcode PostgreSQL passwords or API tokens.
+
+## 5. Maintenance of Progress Tracking
 At the conclusion of each implementation phase or session:
 1. Update `docs/PROGRESS.md` with:
    - Completed features and components.

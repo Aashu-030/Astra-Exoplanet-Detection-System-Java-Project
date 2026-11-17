@@ -1,8 +1,25 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1 Completed
+## Milestone Status: Phase 1 & 1.5 Completed
 
-### Completed Work
+### Phase 1.5: Security Architecture & Foundation Hardening [COMPLETED]
+1. **Security Threat Modeling & Documentation**:
+   - Authored `docs/SECURITY_ARCHITECTURE.md`, `docs/THREAT_MODEL.md`, `docs/SECURITY_TESTING.md`, and `SECURITY.md`.
+   - Identified critical assets, trust boundaries, and STRIDE threat vectors.
+2. **Software Supply Chain Protection**:
+   - Pinned and verified Maven Wrapper distribution SHA-512 checksum (`8beac8d11...`).
+   - Pinned and verified Maven Wrapper JAR SHA-256 checksum (`164E026E...`).
+   - Audited dependency tree across all 6 modules; confirmed zero CVEs in selected dependencies.
+3. **Hardened File & Numerical Security (`astra-core`)**:
+   - Implemented `SecurePathValidator`: Blocks path traversal (`../`), null-byte injections, illegal characters, and directory escape.
+   - Implemented `NumericalBoundsValidator`: Enforces memory allocation limits, non-NaN/non-Inf checks, physical time ranges, and monotonic time ordering.
+4. **Hardened Remote Access (`astra-astronomy`)**:
+   - Implemented `SecureNetworkPolicy`: Restricts communication strictly to official NASA/MAST hosts, blocks cleartext HTTP, blocks private IP/localhost SSRF targets, and validates redirect destinations.
+5. **Automated Security Verification Suite**:
+   - Added unit and adversarial security tests: `SecurePathValidatorTest`, `NumericalBoundsValidatorTest`, and `SecureNetworkPolicyTest`.
+   - All 18 automated tests passing across the multi-module build.
+
+### Phase 1: Foundation, Build System & Multi-Module Architecture [COMPLETED]
 1. **Host Environment Diagnostic**:
    - OS: Windows 11 Home (10.0.26300).
    - JDK: Oracle JDK 27.0.1.0.3 (`javac 27.0.1.0.3`, `java 27.0.1.0.3`).
