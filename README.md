@@ -1,0 +1,69 @@
+# ASTRA: Astronomical Signal & Transit Research Analyzer
+
+**ASTRA** is an open-source, research-grade computational astrophysics application designed to analyze high-precision stellar photometric time-series observations from NASA missions (Kepler, K2, and TESS). Its primary scientific objective is to identify, characterize, and validate potential exoplanetary transit signals.
+
+ASTRA adheres to rigorous university research software standards: mathematical correctness, physical model transparency, reproducible data pipelines, and automated injection-recovery validation.
+
+---
+
+## Architecture Overview
+
+ASTRA is built as a modular Maven application separating numerical methods, archival data ingestion, validation pipelines, persistence, desktop visualization, and automated execution:
+
+* **`astra-core`**: Numerical data models, light-curve preprocessing, detrending algorithms, Box-Least-Squares (BLS) period searching, and transit parameter estimation.
+* **`astra-astronomy`**: NASA MAST archive retrieval, FITS file ingestion (via `nom-tam-fits`), astronomical metadata handling, and NASA Exoplanet Archive TAP API integration.
+* **`astra-validation`**: Synthetic light-curve generation, algorithm benchmarks, injection-recovery experiments, and scientific regression testing.
+* **`astra-storage`**: PostgreSQL persistence, analysis runs, transit candidate records, and experiment metadata.
+* **`astra-desktop`**: Interactive JavaFX research workbench, photometric time-series charts, folded phase plots, periodograms, and diagnostic inspection.
+* **`astra-cli`**: Headless CLI entry point for reproducible batch processing, HPC execution, and automated scientific pipelines.
+
+---
+
+## Prerequisites
+
+* **Operating System**: Windows, macOS, or Linux
+* **Java Development Kit (JDK)**: Java 21 LTS or later (Compatible with JDK 21 through 27)
+* **Build System**: Apache Maven Wrapper (`mvnw` included; no system Maven installation required)
+
+---
+
+## Quickstart
+
+### 1. Build and Run Automated Tests
+```bash
+# On Windows
+set JAVA_HOME=C:\Program Files\Java\jdk-27.0.1.0.3
+.\mvnw.cmd clean test
+
+# On Linux / macOS
+export JAVA_HOME=/path/to/jdk
+./mvnw clean test
+```
+
+### 2. Package Multi-Module JARs
+```bash
+.\mvnw.cmd package -DskipTests
+```
+
+### 3. Run Headless CLI
+```bash
+cd astra-cli
+..\mvnw.cmd exec:java -Dexec.mainClass=org.astra.cli.AstraCli -Dexec.args="demo"
+```
+
+### 4. Launch Desktop Application (JavaFX)
+```bash
+cd astra-desktop
+..\mvnw.cmd javafx:run
+```
+
+---
+
+## Documentation Links
+
+* [Architecture & System Design](docs/ARCHITECTURE.md)
+* [Scientific Methodology & Transit Physics](docs/SCIENTIFIC_METHODOLOGY.md)
+* [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md)
+* [Architectural Decision Records](docs/DECISIONS.md)
+* [Implementation Progress & Status](docs/PROGRESS.md)
+* [Engineering Guidelines for AI Agents](AGENTS.md)
