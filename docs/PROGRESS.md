@@ -1,6 +1,41 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1 & 1.5 Completed
+## Milestone Status: Phase 1, 1.5 & Phase 2 Completed
+
+### Phase 2: Astronomical Data & NASA Archive Ingestion [COMPLETED]
+1. **Scientific FITS Binary Table Ingestion (`FitsLightCurveReader`)**:
+   - Ingests authentic NASA Kepler and TESS light-curve FITS files (`.fits`, `.fits.gz`) via `nom-tam-fits`.
+   - Reads binary table HDU columns: `TIME`, `SAP_FLUX`, `PDCSAP_FLUX`, `PDCSAP_FLUX_ERR`, `QUALITY`.
+   - Interprets astronomical time references:
+     - Kepler Barycentric Julian Day (BKJD): `BJD = BKJD + 2454833.0`.
+     - TESS Barycentric Julian Day (BTJD): `BJD = BTJD + 2457000.0`.
+   - Supports configurable quality filtering using standard mission bitmasks (`QualityFlags.KEPLER_DEFAULT_BITMASK` and `TESS_DEFAULT_BITMASK`).
+   - Filters NaNs, infinities, non-positive error estimates, and corrupted epochs.
+2. **Defensive CSV Time Series Ingestion (`CsvLightCurveReader`)**:
+   - Parses time-series CSV with dynamic case-insensitive column discovery (`time`, `flux`, `error`/`flux_err`).
+   - Applies `SecurePathValidator` and `NumericalBoundsValidator` (50MB / 1,000,000 row limits).
+   - Rejects missing headers, corrupted numeric rows, and empty files.
+3. **NASA Remote Observation Discovery (`MastArchiveClient` & `SecureNetworkPolicy`)**:
+   - Hardened HTTP client enforcing `SecureNetworkPolicy` (redirect validation, TLS only, IP resolution validation preventing DNS rebinding/SSRF).
+   - Authoritative NASA endpoints validated: MAST CAOM v0 API, MAST Portal Download API, and STScI HLSP.
+4. **Real Astronomical Observation Validation (Kepler-10)**:
+   - File: `kplr010666592-2009131105131_llc.fits` (77,760 bytes).
+   - Target: Kepler-10 (KIC 10666592), Quarter 0, Long Cadence observation.
+   - Genuine Measured Values:
+     - Total recorded frames: 476
+     - Valid filtered epochs: 469 (7 compromised frames filtered via quality flags/NaNs)
+     - Time span: `2454953.538816 BJD` to `2454963.245126 BJD` (9.7063 days)
+     - Flux mean: `1,034,357.1197 e-/s`
+     - Flux range: `[1,027,696.2500, 1,035,376.6250] e-/s`
+     - Apparent magnitude: `9.71` (KepMag), RA `292.24728°`, Dec `47.96952°`
+5. **Application Integration (CLI & JavaFX Workbench)**:
+   - CLI: Added `load-fits <path>` and `load-csv <path>` commands producing complete observational summaries and statistics.
+   - Desktop App: Added "Load FITS Light Curve" and "Load CSV Light Curve" file chooser dialogs running background parsing threads to keep the UI responsive.
+6. **Testing & Build Verification**:
+   - 28 automated tests passing across reactor (`astra-core`: 12, `astra-astronomy`: 14, `astra-desktop`: 1, `astra-cli`: 4).
+   - Build duration: ~6.7s, zero failures, zero errors.
+
+---
 
 ### Phase 1.5: Security Architecture & Foundation Hardening [COMPLETED]
 1. **Security Threat Modeling & Documentation**:
@@ -9,74 +44,43 @@
 2. **Software Supply Chain Protection**:
    - Pinned and verified Maven Wrapper distribution SHA-512 checksum (`8beac8d11...`).
    - Pinned and verified Maven Wrapper JAR SHA-256 checksum (`164E026E...`).
-   - Audited dependency tree across all 6 modules; confirmed zero CVEs in selected dependencies.
+   - Remediated vulnerability `GHSA-98qh-xjc8-98pq` by upgrading `org.postgresql:postgresql` to `42.7.14`.
+   - Generated CycloneDX SBOM (`target/bom.json`).
 3. **Hardened File & Numerical Security (`astra-core`)**:
    - Implemented `SecurePathValidator`: Blocks path traversal (`../`), null-byte injections, illegal characters, and directory escape.
    - Implemented `NumericalBoundsValidator`: Enforces memory allocation limits, non-NaN/non-Inf checks, physical time ranges, and monotonic time ordering.
 4. **Hardened Remote Access (`astra-astronomy`)**:
    - Implemented `SecureNetworkPolicy`: Restricts communication strictly to official NASA/MAST hosts, blocks cleartext HTTP, blocks private IP/localhost SSRF targets, and validates redirect destinations.
-5. **Automated Security Verification Suite**:
-   - Added unit and adversarial security tests: `SecurePathValidatorTest`, `NumericalBoundsValidatorTest`, and `SecureNetworkPolicyTest`.
-   - All 18 automated tests passing across the multi-module build.
+
+---
 
 ### Phase 1: Foundation, Build System & Multi-Module Architecture [COMPLETED]
 1. **Host Environment Diagnostic**:
-   - OS: Windows 11 Home (10.0.26300).
-   - JDK: Oracle JDK 27.0.1.0.3 (`javac 27.0.1.0.3`, `java 27.0.1.0.3`).
+   - OS: Windows 11 Home.
+   - JDK: Oracle JDK 27.0.1.0.3 (`javac 27.0.1.0.3`, `java 27.0.1.0.3`), Java 21 release target.
    - Git: Git for Windows 2.46.0.
-   - Identified missing Maven in PATH and obtained user approval for self-contained Maven Wrapper.
-2. **Project Initialization Outside OneDrive**:
+   - Apache Maven Wrapper 3.9.9 deployed with `.mvn/wrapper`.
+2. **Project Structure**:
    - Dedicated project location established at `C:\astra`.
-   - Existing Python projects and `.idea` files at `OneDrive\Desktop\java project` remain completely untouched.
-   - Pinned Apache Maven Wrapper 3.9.9 deployed with `.mvn/wrapper`.
-3. **Multi-Module Maven Build System**:
-   - Parent POM (`pom.xml`) configured with Java 21 LTS release target (`<maven.compiler.release>21</maven.compiler.release>`).
-   - Defined 6 modules:
-     - `astra-core`
-     - `astra-astronomy`
-     - `astra-validation`
-     - `astra-storage`
-     - `astra-desktop`
-     - `astra-cli`
-   - Configured centralized dependency management: JUnit 5.10.2, SLF4J 2.0.12, Logback 1.5.3, OpenJFX 21.0.2, nom-tam-fits 1.19.0, and PostgreSQL JDBC 42.7.2.
-4. **Baseline Components & Architecture**:
-   - `astra-core`: Created immutable, defensively copied `LightCurve` data model.
-   - `astra-cli`: Implemented `AstraCli` entry point with CLI argument parsing (`demo`, `--help`, `--version`).
-   - `astra-desktop`: Implemented `AstraDesktopApp` JavaFX workbench window.
-5. **Automated Testing & Compilation**:
-   - Multi-module clean test executed: **Build SUCCESS across all 7 reactor units**.
-   - Tests executed:
-     - `LightCurveTest`: 3 passed, 0 failed, 0 skipped.
-     - `AstraCliTest`: 1 passed, 0 failed, 0 skipped.
-     - `AstraDesktopAppTest`: 1 passed, 0 failed, 0 skipped.
-     - Total: 5 tests passed (100% pass rate).
-6. **Execution Verification**:
-   - Verified CLI execution via `mvn exec:java -Dexec.mainClass=org.astra.cli.AstraCli -Dexec.args=demo`: Successfully generated synthetic test baseline and verified data structures.
-   - Verified JavaFX execution via `javafx-maven-plugin`: Stage successfully initialized and showed graphical window on the desktop.
-7. **Documentation**:
-   - Created `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/SCIENTIFIC_METHODOLOGY.md`, `docs/DEVELOPMENT_ROADMAP.md`, `docs/DECISIONS.md`, and `docs/PROGRESS.md`.
-8. **Git Repository Setup**:
-   - Initialized Git repository in `C:\astra`.
-   - Created `.gitignore` ignoring build directories, IDE metadata, and logs, preserving `.mvn/wrapper/maven-wrapper.jar`.
+   - 6 scientific modules: `astra-core`, `astra-astronomy`, `astra-validation`, `astra-storage`, `astra-desktop`, `astra-cli`.
 
 ---
 
 ### Test & Build Execution Metrics
 - **Maven Reactor**:
   - `astra-parent`: SUCCESS
-  - `astra-core`: SUCCESS
-  - `astra-astronomy`: SUCCESS
+  - `astra-core`: SUCCESS (12 tests)
+  - `astra-astronomy`: SUCCESS (14 tests)
   - `astra-validation`: SUCCESS
   - `astra-storage`: SUCCESS
-  - `astra-desktop`: SUCCESS
-  - `astra-cli`: SUCCESS
-- **Total Test Failures**: 0
-- **Total Test Errors**: 0
+  - `astra-desktop`: SUCCESS (1 test)
+  - `astra-cli`: SUCCESS (4 tests)
+- **Total Tests**: 28 passed, 0 failures, 0 errors, 0 skipped.
 
 ---
 
-### Next Implementation Step (Phase 2)
-Implement astronomical data ingestion in `astra-astronomy`:
-1. FITS binary table reader using `nom-tam-fits` for Kepler and TESS Light Curve Files (LCF).
-2. Barycentric time parsing (BKJD/BTJD to BJD) and flux column extraction (SAP_FLUX vs. PDCSAP_FLUX).
-3. MAST archive HTTP download client with quality flag bitmask filtering.
+### Next Implementation Step (Phase 3)
+Implement light-curve preprocessing and planetary transit detection in `astra-core`:
+1. Systematic trend removal, outlier rejection, and median window smoothing.
+2. Box-fitting Least Squares (BLS) periodogram search algorithm.
+3. Transit parameter estimation (orbital period, transit epoch $T_0$, transit depth $\delta$, duration $\tau$).

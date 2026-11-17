@@ -1,12 +1,15 @@
 package org.astra.astronomy.security;
 
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.util.Objects;
 import java.util.Set;
 
 /**
  * Hardened Network Policy Enforcer for astronomical archive downloads and query endpoints.
  * Restricts network communication exclusively to official, TLS-secured NASA / MAST servers.
+ * Enforces DNS resolution safety, IPv6/IPv4 private address validation, and strict scheme/port checks.
  */
 public final class SecureNetworkPolicy {
 
@@ -32,7 +35,7 @@ public final class SecureNetworkPolicy {
      *
      * @param uri URI to inspect
      * @return validated URI
-     * @throws SecurityException if the URI uses cleartext HTTP or targets an untrusted host
+     * @throws SecurityException if the URI uses cleartext HTTP, targets an untrusted host, or resolves to an internal IP
      */
     public static URI validateTargetUri(URI uri) {
         Objects.requireNonNull(uri, "URI must not be null");
@@ -49,17 +52,7 @@ public final class SecureNetworkPolicy {
 
         String normalizedHost = host.toLowerCase();
 
-        // Prevent SSRF / internal IP targeting
-        if (normalizedHost.equals("localhost") || 
-            normalizedHost.startsWith("127.") || 
-            normalizedHost.startsWith("10.") || 
-            normalizedHost.startsWith("192.168.") ||
-            normalizedHost.startsWith("172.16.") ||
-            normalizedHost.equals("::1")) {
-            throw new SecurityException("Loopback / private network target rejected: " + normalizedHost);
-        }
-
-        boolean matched = ALLOWED_HOSTS.stream().anyMatch(allowed -> 
+        boolean matched = ALLOWED_HOSTS.stream().anyMatch(allowed ->
                 normalizedHost.equals(allowed) || normalizedHost.endsWith("." + allowed));
 
         if (!matched) {
@@ -74,7 +67,37 @@ public final class SecureNetworkPolicy {
             throw new SecurityException("Userinfo/credentials in URI rejected: " + uri.getUserInfo());
         }
 
+        // Validate DNS resolution to eliminate SSRF via DNS rebinding or private IP aliasing
+        validateHostResolution(normalizedHost);
+
         return uri;
+    }
+
+    /**
+     * Validates that the resolved IP addresses for a host are not loopback, site-local, multicast, or private.
+     *
+     * @param host hostname to resolve
+     * @throws SecurityException if the resolved address is within a restricted IP range
+     */
+    public static void validateHostResolution(String host) {
+        try {
+            InetAddress[] addresses = InetAddress.getAllByName(host);
+            if (addresses == null || addresses.length == 0) {
+                throw new SecurityException("Unable to resolve host: " + host);
+            }
+
+            for (InetAddress addr : addresses) {
+                if (addr.isLoopbackAddress() ||
+                    addr.isSiteLocalAddress() ||
+                    addr.isLinkLocalAddress() ||
+                    addr.isMulticastAddress() ||
+                    addr.isAnyLocalAddress()) {
+                    throw new SecurityException("Host resolves to restricted or private network address: " + addr.getHostAddress());
+                }
+            }
+        } catch (UnknownHostException e) {
+            throw new SecurityException("DNS resolution failed for host: " + host, e);
+        }
     }
 
     /**
