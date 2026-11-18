@@ -1,6 +1,18 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A & Phase 4B Completed
+## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B & Phase 4C Completed
+
+### Phase 4C: Scientific Reliability, Independent Validation & Robustness [COMPLETED]
+1. **1,000-Trial Null False-Alarm Calibration**:
+   - Executed $500$ Gaussian white noise + $500$ correlated $\text{AR}(1)$ red-noise realizations ($\alpha = 0.65, \sigma = 80\text{ ppm}$).
+   - **$0 / 1,000$ false alarms** at $\text{SDE} \ge 7.0$ (95% Clopper–Pearson upper bound $< 0.299\%$ combined, $< 0.597\%$ per regime).
+2. **64-Run Balanced Injection-Recovery & Vetting Sensitivity Matrix**:
+   - **Planetary BLS Recall**: $40/40$ ($100.0\%$, 95% CI $[91.2\%, 100.0\%]$); **EB Vetting Recall**: $24/24$ ($100.0\%$, 95% CI $[86.2\%, 100.0\%]$); **Planetary False-Positive Warnings**: $0/40$ ($0.0\%$).
+   - **Parameter Accuracy & Coverage Audit**: $R_p/R_*$ relative bias $+0.478\%$, formal $1\sigma$ Fisher-matrix coverage $12/32$ ($37.5\%$) — explicitly documented as a local quadratic lower bound under strong $\rho(R_p/R_*, b)$ correlation.
+3. **Documentation, Raw Benchmark Tables & Plots**:
+   - Created `docs/SCIENTIFIC_RELIABILITY_REPORT.md`, `docs/benchmarks/phase4c_negative_controls.csv`, `docs/benchmarks/phase4c_injection_recovery.csv`, `docs/benchmarks/phase4c_negative_controls_sde.png`, and `docs/benchmarks/phase4c_parameter_accuracy.png`.
+
+---
 
 ### Phase 4B: Realistic Transit Modeling & False-Positive Vetting [COMPLETED]
 1. **Quadratic Limb-Darkened Transit Model & Finite-Exposure Integration (`astra-core`)**:
