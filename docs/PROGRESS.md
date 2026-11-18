@@ -1,86 +1,66 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2 & Phase 3A Completed
+## Milestone Status: Phase 1, 1.5, 2, 3A & Phase 3B Completed
+
+### Phase 3B: Scientific Exoplanet Transit Detection Engine (Box Least Squares) [COMPLETED]
+1. **Weighted Box Least Squares (BLS) Engine (`org.astra.core.bls`)**:
+   - Implemented `BoxLeastSquaresAnalyzer` using the exact weighted least-squares formulation of Kovács, Zucker & Mazeh (2002), A&A 391, 369–377.
+   - Supports configurable period bounds, duration grid, phase bin count, frequency oversampling, minimum observed transits, progress reporting, cancellation tokens, and bounded daemon thread-pool parallelization.
+   - Uses zero-allocation per-period primitive circular prefix sums (`prefR`, `prefS`, `prefC` of length $2M+1$) for $\mathcal{O}(1)$ box evaluation.
+   - Computes Signal Residue ($SR$), formal $1\sigma$ weighted transit depth uncertainty ($\sigma_\delta = 1/\sqrt{W\,r(1-r)}$), depth SNR, $\Delta\chi^2$, and continuum-detrended Signal Detection Efficiency ($SDE$).
+   - Automatically identifies integer period harmonics ($1:2, 2:1, 1:3, 3:1, 2:3, 3:2, 1:4, 4:1$) and attaches diagnostic warning flags (`LOW_SDE_BELOW_DETECTION_THRESHOLD`, `LOW_DEPTH_SNR`, `PERIOD_HARMONIC_OR_ALIAS`, `WIDE_DUTY_CYCLE_SUSPECTED_EB_OR_SINUSOID`, `SINGLE_TRANSIT_DOMINATED_ALIAS`).
+2. **Phase Folding, Event Inspection & Peak-Preserving Downsampling (`PhaseFolder`, `BlsResultExporter`)**:
+   - Implemented `PhaseFolder.foldCentered()`, `inspectTransitEvents()`, and `downsamplePeakPreserving()` (bucketed min/max envelope ensuring narrow $1\text{--}3$ cadence transits and sharp periodogram peaks are never lost).
+   - Implemented `BlsResultExporter` for CSV periodogram and JSON candidate export.
+3. **Weak-Signal Preprocessing Enhancement (`LightCurvePreprocessor`)**:
+   - Upgraded sliding-window trend estimator to a tricube-distance and Huber-biweight weighted local quadratic polynomial (LOESS/Savitzky-Golay), eliminating second-order concavity bias on sinusoidal starspot trends and preserving weak $100\text{--}300\text{ ppm}$ transits across all 36 multi-depth/multi-seed injection tests.
+4. **Blind Real NASA Kepler Experiments**:
+   - **Experiment A (`kplr010666592-2009131105131_llc.fits`, KIC 10666592 = Kepler-2 / HAT-P-7, Q0)**:
+     - Blind Pass 1 recovered **HAT-P-7b (Kepler-2b)** at $P = 2.203816\text{ d}$ (published $2.20473\text{ d}$, error $0.041\%$), $\delta = 6094.7 \pm 4.4\text{ ppm}$ ($\text{SNR} = 1371.0$), $T_{\text{dur}} = 3.44\text{ h}$, $\text{SDE} = 13.20$ across $5$ transits.
+     - Blind Pass 2 (after masking the primary transit) recovered the **secondary eclipse (occultation)** of the dayside of HAT-P-7b at $P = 1.098646\text{ d} \approx P/2$, $\delta = 113.2 \pm 5.0\text{ ppm}$, $\text{SDE} = 8.13$.
+   - **Experiment B (`kplr011904151-2009259160929_llc.fits`, KIC 11904151 = True Kepler-10, Q2, 88.70 d baseline)**:
+     - Blind search across $44,942$ trial periods ($[0.3, 4.0]\text{ d}$) in $575\text{--}746\text{ ms}$ recovered **Kepler-10b** as **Rank #1 (`PRIMARY`)**:
+       - Recovered Period: $P = 0.837725\text{ d}$ (published $0.8374907\text{ d}$, error $0.028\%$, $\Delta P = 20.2\text{ s}$)
+       - Recovered Transit Depth: $\delta = 164.7 \pm 2.1\text{ ppm}$ (published discovery depth $\sim 152\text{ ppm}$)
+       - Recovered Duration: $T_{\text{dur}} = 1.51\text{ h}$ (published $1.81\text{ h}$, within 0.6 long cadences)
+       - Detection Prominence: $\text{SDE} = 54.45$, $\text{SNR}_\delta = 76.82$, $99$ observed transits ($321$ in-transit points)
+     - Ranks #2 through #8 automatically flagged the $1:2, 2:1, 3:1, 4:1, 3:2, 2:3$ integer harmonics.
+5. **JavaFX Workbench & CLI Integration**:
+   - Added dedicated BLS Periodogram tab, Phase-Folded Transit + Box Model tab, Candidate & Individual Transit Event Inspector, Progress Bar, Cancel button, and JSON/CSV export to `AstraDesktopApp`.
+   - Added `detect-transits` command to `AstraCli`.
+
+---
 
 ### Phase 3A: Research-Grade Light Curve Preprocessing & Visualization [COMPLETED]
-1. **Scientific Preprocessing Engine (`astra-core`)**:
-   - `RobustStatistics`: Exact median, Median Absolute Deviation ($\text{MAD}$), Gaussian-equivalent robust sigma ($\hat{\sigma}_{\text{MAD}} = 1.4826022 \times \text{MAD}$), and high-frequency point-to-point first-difference scatter ($\hat{\sigma}_{\text{p2p}}$).
-   - `ObservationSegment`: Gap-aware partitioning of astronomical time series whenever $\Delta t_i > \Delta t_{\text{gap}}$ (default $0.25\text{ days}$).
-   - `PreprocessingConfig`: Immutable configuration supporting asymmetric upper/lower sigma clipping, consecutive transit-dip protection, gap thresholds, and sliding-median detrend window width.
-   - `LightCurvePreprocessor`: Two-pass transit-preserving detrending and outlier masking pipeline:
-     - Validates timestamps and numerical bounds via `NumericalBoundsValidator`.
-     - Normalizes flux to dimensionless relative units centered at median $1.0$ while propagating uncertainties.
-     - Estimates low-frequency stellar continuum within contiguous segments without bridging across gaps.
-     - Protects multi-cadence negative transit dips from both lower-sigma outlier clipping and baseline pull-down.
-   - `PreprocessedLightCurve` & `PreprocessedLightCurveExporter`: Full provenance preservation (raw, normalized, trend baseline, detrended, outlier mask, segment list, and statistics) with CSV numerical export.
-2. **Authoritative FITS Timing Keywords (`astra-astronomy`)**:
-   - Enhanced `FitsLightCurveReader` and `ObservationMetadata` to extract and store official FITS timing keywords: `BJDREFI`, `BJDREFF`, `TIMESYS`, and `TIMEUNIT`.
-3. **Interactive JavaFX Research Workbench (`astra-desktop`)**:
-   - Multi-tab scientific chart workbench (`AstraDesktopApp`) rendering:
-     - Original calibrated flux vs BJD (`e-/s`).
-     - Normalized flux, estimated stellar trend baseline, masked outliers, and segment boundary markers.
-     - Detrended relative flux centered at $1.0$.
-     - Detailed numerical statistics, segment breakdown, and rejected-sample audit report.
-   - Interactive controls: mouse-wheel zoom, Zoom In/Out buttons, Pan Left/Right buttons, explicit BJD range selector, live parameter editing, Reset Default Parameters, and CSV export.
-   - All FITS/CSV ingestion, preprocessing, and exporting execute on background worker threads off the JavaFX Application Thread.
-4. **Headless CLI Integration (`astra-cli`)**:
-   - Added `preprocess-fits <path> [export-csv-path]` command generating full preprocessing statistics, rejected sample logs, and exported CSV tables.
-5. **Real NASA Kepler-10 Validation & Synthetic Benchmarks**:
-   - Validated on authentic Kepler-10 Q0 Long Cadence FITS (`kplr010666592-2009131105131_llc.fits`):
-     - Input quality-filtered epochs: $469$ (from $476$ raw frames)
-     - Contiguous segments: $1$ ($9.7063\text{ days}$, median cadence $29.43\text{ min}$)
-     - Raw median flux: $1,034,802.7500\text{ e}^-/\text{s}$ ($\text{MAD} = 222.75\text{ e}^-/\text{s}$)
-     - Normalized robust scatter: $319.1\text{ ppm}$
-     - Detrended robust scatter: $73.2\text{ ppm}$ ($\text{MAD} = 49\text{ ppm}$)
-     - Point-to-point white noise scatter: $55.73\text{ ppm}$
-   - Validated on controlled synthetic datasets (deterministic seeds): Gaussian noise, gapped irregular sampling, positive flares + single-cadence dropouts + $8,000\text{ ppm}$ and $1,200\text{ ppm}$ transits, and $50,000$-point performance/reproducibility benchmark ($\sim 250\text{ ms}$).
+- Implemented `RobustStatistics`, `ObservationSegment`, `PreprocessingConfig`, `LightCurvePreprocessor`, `PreprocessedLightCurve`, and `PreprocessedLightCurveExporter`.
+- Enhanced `FitsLightCurveReader` with `BJDREFI`, `BJDREFF`, `TIMESYS`, and `TIMEUNIT` metadata extraction.
 
 ---
 
 ### Phase 2: Astronomical Data & NASA Archive Ingestion [COMPLETED]
-1. **Scientific FITS Binary Table Ingestion (`FitsLightCurveReader`)**:
-   - Ingests authentic NASA Kepler and TESS light-curve FITS files (`.fits`, `.fits.gz`) via `nom-tam-fits`.
-   - Reads binary table HDU columns: `TIME`, `SAP_FLUX`, `PDCSAP_FLUX`, `PDCSAP_FLUX_ERR`, `QUALITY`.
-   - Supports configurable quality filtering using standard mission bitmasks (`QualityFlags.KEPLER_DEFAULT_BITMASK` and `TESS_DEFAULT_BITMASK`).
-2. **Defensive CSV Time Series Ingestion (`CsvLightCurveReader`)**:
-   - Parses time-series CSV with dynamic case-insensitive column discovery (`time`, `flux`, `error`/`flux_err`).
-3. **NASA Remote Observation Discovery (`MastArchiveClient` & `SecureNetworkPolicy`)**:
-   - Hardened HTTP client enforcing `SecureNetworkPolicy` (redirect validation, TLS only, IP resolution validation preventing DNS rebinding/SSRF).
+- Implemented `FitsLightCurveReader`, `CsvLightCurveReader`, `MastArchiveClient`, `QualityFlags`, `Mission`, `ObservationMetadata`, and `AstronomicalDataSet`.
 
 ---
 
-### Phase 1.5: Security Architecture & Foundation Hardening [COMPLETED]
-1. **Security Threat Modeling & Documentation**:
-   - Authored `docs/SECURITY_ARCHITECTURE.md`, `docs/THREAT_MODEL.md`, `docs/SECURITY_TESTING.md`, and `SECURITY.md`.
-2. **Software Supply Chain Protection**:
-   - Pinned and verified Maven Wrapper distribution SHA-512 checksum (`8beac8d11...`) and JAR SHA-256 checksum (`164E026E...`).
-   - Remediated vulnerability `GHSA-98qh-xjc8-98pq` by upgrading `org.postgresql:postgresql` to `42.7.14` (verified 0 CVEs via OSV.dev; OWASP Dependency-Check NVD sync documented as incomplete due to unauthenticated NVD API rate-limiting).
-   - Generated CycloneDX SBOM (`target/bom.json`).
-
----
-
-### Phase 1: Foundation, Build System & Multi-Module Architecture [COMPLETED]
-1. **Host Environment & Multi-Module Setup**:
-   - Windows 11, JDK 27.0.1.0.3 runtime with Java 21 release target, Apache Maven Wrapper 3.9.9.
-   - 6 modules in `C:\astra`: `astra-core`, `astra-astronomy`, `astra-validation`, `astra-storage`, `astra-desktop`, `astra-cli`.
+### Phase 1 & 1.5: Foundation & Security Architecture [COMPLETED]
+- Multi-module Maven reactor in `C:\astra` (Java 21 release target on JDK 27.0.1.0.3, Maven Wrapper 3.9.9).
+- Hardened validators: `SecurePathValidator`, `NumericalBoundsValidator`, `SecureNetworkPolicy`.
+- Upgraded `org.postgresql:postgresql` to `42.7.14` (0 CVEs in OSV.dev; OWASP NVD API unauthenticated sync limitation documented).
 
 ---
 
 ### Test & Build Execution Metrics
 - **Maven Reactor**:
   - `astra-parent`: SUCCESS
-  - `astra-core`: SUCCESS (20 tests)
-  - `astra-astronomy`: SUCCESS (15 tests)
+  - `astra-core`: SUCCESS (29 tests)
+  - `astra-astronomy`: SUCCESS (17 tests)
   - `astra-validation`: SUCCESS
   - `astra-storage`: SUCCESS
-  - `astra-desktop`: SUCCESS (1 test + live JavaFX GUI verification)
-  - `astra-cli`: SUCCESS (5 tests)
-- **Total Automated JUnit Tests**: **41 passed**, 0 failures, 0 errors, 0 skipped.
+  - `astra-desktop`: SUCCESS (1 test + live JavaFX BLS workbench verification)
+  - `astra-cli`: SUCCESS (6 tests)
+- **Total Automated JUnit Tests**: **53 passed**, 0 failures, 0 errors, 0 skipped.
 
 ---
 
-### Next Implementation Step (Phase 3B)
-Implement Box-fitting Least Squares (BLS) transit search and candidate parameter estimation in `astra-core` and `astra-validation`:
-1. Phase-folding and frequency grid optimization for orbital period search.
-2. BLS signal residue ($SR$) and Signal Detection Efficiency ($SDE$) periodogram computation.
-3. Planetary transit parameter extraction ($P, T_0, T_{\text{dur}}, \delta, R_p/R_*$) and false-positive vetting (odd/even depth test, secondary eclipse check).
+### Next Implementation Step (Phase 4)
+Implement physical planetary transit modeling (Mandel-Agol limb-darkened light curves), false-positive vetting (odd/even transit depth comparison, secondary eclipse discriminator, centroid/duration checks), and injection-recovery completeness matrices in `astra-validation`.

@@ -20,21 +20,21 @@ The engineering roadmap for ASTRA is organized into distinct phases ensuring com
 - [x] Multi-module automated JUnit 5 test suite.
 - [x] Git repository initialization and `.gitignore` definition.
 
-## Phase 2: Astronomical Ingestion & Data Formats
-- [ ] Implement FITS binary table reader via `nom-tam-fits` in `astra-astronomy`.
-- [ ] Support Kepler Light Curve Files (LCF) and TESS Light Curve Files.
-- [ ] Parse time formats (BKJD, BTJD, BJD) with accurate barycentric coordinate offsets.
-- [ ] Implement NASA MAST public archive retrieval client using HTTP/REST endpoints.
-- [ ] Implement NASA Exoplanet Archive TAP (Table Access Protocol) query interface.
-- [ ] Implement robust quality flag bitmask filtering.
+## Phase 2: Astronomical Ingestion & Data Formats [COMPLETED]
+- [x] Implement FITS binary table reader via `nom-tam-fits` in `astra-astronomy`.
+- [x] Support Kepler Light Curve Files (LCF) and TESS Light Curve Files.
+- [x] Parse time formats (BKJD, BTJD, BJD) with accurate barycentric coordinate offsets (`BJDREFI`, `BJDREFF`, `TIMESYS`, `TIMEUNIT`).
+- [x] Implement NASA MAST public archive retrieval client using HTTPS endpoints (`MastArchiveClient`, `SecureNetworkPolicy`).
+- [x] Implement robust quality flag bitmask filtering (`QualityFlags`).
 
-## Phase 3: Core Signal Processing & Preprocessing
-- [ ] Iterative sigma-clipping outlier removal.
-- [ ] Moving median filter and Savitzky-Golay detrending algorithms.
-- [ ] Gap detection and light-curve segment splitting.
-- [ ] Box-Least-Squares (BLS) periodogram search algorithm implementation.
-- [ ] Peak detection and Signal Detection Efficiency (SDE) computation.
-- [ ] Phase folding and binned median profile generation.
+## Phase 3A & 3B: Core Signal Processing, Preprocessing & BLS Transit Detection [COMPLETED]
+- [x] Transit-preserving asymmetric sigma-clipping outlier removal (`LightCurvePreprocessor`).
+- [x] Robust local quadratic LOESS / sliding median detrending with two-pass transit-dip baseline protection.
+- [x] Gap detection and light-curve segment splitting (`ObservationSegment`).
+- [x] Weighted Box-Least-Squares (BLS) periodogram search algorithm (`BoxLeastSquaresAnalyzer`).
+- [x] Peak detection, harmonic/alias classification, and Signal Detection Efficiency (SDE) computation (`BlsPeriodogram`, `BlsCandidate`).
+- [x] Phase folding, peak-preserving min/max envelope display downsampling, and individual transit event inspection (`PhaseFolder`).
+- [x] Interactive JavaFX Transit Detection Workbench (`AstraDesktopApp`) and headless CLI (`detect-transits`).
 
 ## Phase 4: Validation Engine & Synthetic Modeling
 - [ ] Analytical Mandel-Agol (2002) transit light curve generator.

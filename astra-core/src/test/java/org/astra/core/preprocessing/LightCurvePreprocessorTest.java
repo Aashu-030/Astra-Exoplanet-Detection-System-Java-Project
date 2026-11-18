@@ -302,4 +302,82 @@ class LightCurvePreprocessorTest {
         assertTrue(lines.get(0).startsWith("# ASTRA Preprocessed Light Curve Export"));
         assertEquals(11, lines.size()); // 5 comment lines + 1 header + 5 data rows
     }
+
+    @Test
+    @DisplayName("9. Multi-depth weak-to-strong signal preservation sweep (100, 150, 200, 300, 1200, 8000 ppm)")
+    void testMultiDepthSignalPreservationSweep() {
+        double[] depthsPpm = {100.0, 150.0, 200.0, 300.0, 1200.0, 8000.0};
+        long[] seeds = {1001L, 2002L, 3003L};
+        double[] periods = {1.25, 3.40};
+        double duration = 0.10; // 2.4 hours (~5 cadences per transit)
+        double cadence = 0.020434; // Kepler long cadence
+        int n = 1500; // ~30.65 days baseline
+
+        for (double depthPpm : depthsPpm) {
+            double injectedDepth = depthPpm * 1e-6;
+            // Set white noise so transit is measurable across folded events (50 ppm noise for shallow, 200 ppm for deep)
+            double noiseSigma = (depthPpm <= 300.0) ? 0.000040 : 0.000200;
+
+            for (double period : periods) {
+                for (long seed : seeds) {
+                    Random rng = new Random(seed);
+                    double[] time = new double[n];
+                    double[] flux = new double[n];
+                    double[] err = new double[n];
+                    double t0 = 2455000.8;
+
+                    double currentT = 2455000.0;
+                    for (int i = 0; i < n; i++) {
+                        if (i == 750) {
+                            currentT += 0.65; // observational downlink gap
+                        } else {
+                            currentT += cadence;
+                        }
+                        time[i] = currentT;
+
+                        double trend = 1.0 + 0.003 * Math.sin(2.0 * Math.PI * (currentT - 2455000.0) / 12.0);
+                        double phaseDist = Math.abs(((currentT - t0) % period + period + 0.5 * period) % period - 0.5 * period);
+                        double transit = (phaseDist <= 0.5 * duration) ? (1.0 - injectedDepth) : 1.0;
+
+                        flux[i] = 500_000.0 * trend * transit + 500_000.0 * rng.nextGaussian() * noiseSigma;
+                        err[i] = 500_000.0 * noiseSigma;
+                    }
+
+                    LightCurve raw = new LightCurve("SWEEP-" + (int) depthPpm + "PPM", time, flux, err);
+                    PreprocessedLightCurve res = preprocessor.process(raw);
+                    LightCurve det = res.getDetrendedLightCurve();
+
+                    // Verify false rejection rate is < 0.5%
+                    double falseRejectionRate = (double) res.getStatistics().rejectedOutlierCount() / n;
+                    assertTrue(falseRejectionRate < 0.005,
+                            "False rejection rate must be < 0.5% for clean transit signal, found: " + falseRejectionRate);
+
+                    // Measure recovered depth and duration on detrended series
+                    double inSum = 0.0;
+                    int inCnt = 0;
+                    double outSum = 0.0;
+                    int outCnt = 0;
+                    for (int i = 0; i < det.size(); i++) {
+                        double t = det.getTimeAt(i);
+                        double phaseDist = Math.abs(((t - t0) % period + period + 0.5 * period) % period - 0.5 * period);
+                        if (phaseDist <= 0.5 * duration) {
+                            inSum += det.getFluxAt(i);
+                            inCnt++;
+                        } else if (phaseDist > duration) {
+                            outSum += det.getFluxAt(i);
+                            outCnt++;
+                        }
+                    }
+
+                    assertTrue(inCnt >= 20, "Must retain in-transit epochs across baseline");
+                    double recoveredDepth = (outSum / outCnt) - (inSum / inCnt);
+                    // Tolerance accounts for sample noise over inCnt points (~3.5 * noiseSigma / sqrt(inCnt)) + max 12% median filter attenuation
+                    double statisticalTol = 3.5 * (noiseSigma / Math.sqrt(inCnt)) + 0.12 * injectedDepth;
+                    assertEquals(injectedDepth, recoveredDepth, statisticalTol,
+                            String.format("Depth %.0f ppm (P=%.2fd, seed=%d): injected=%.6f, recovered=%.6f",
+                                    depthPpm, period, seed, injectedDepth, recoveredDepth));
+                }
+            }
+        }
+    }
 }

@@ -72,4 +72,29 @@ class AstraCliTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("Should execute detect-transits on authentic Kepler-10 (KIC 11904151) Q2 FITS")
+    void testCliDetectTransits() throws Exception {
+        Path fitsPath = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits");
+        if (java.nio.file.Files.exists(fitsPath)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            PrintStream origOut = System.out;
+            try {
+                System.setOut(new PrintStream(out));
+                AstraCli.main(new String[]{
+                        "detect-transits",
+                        fitsPath.toString(),
+                        "--min-period=0.5",
+                        "--max-period=2.5"
+                });
+                String output = out.toString();
+                assertTrue(output.contains("ASTRA Phase 3B Box Least Squares (BLS) Transit Detection Report"));
+                assertTrue(output.contains("KIC 11904151"));
+                assertTrue(output.contains("0.837"));
+            } finally {
+                System.setOut(origOut);
+            }
+        }
+    }
 }

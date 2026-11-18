@@ -117,18 +117,32 @@ public class LightCurvePreprocessor {
 
         boolean[] outlierMask = detectOutliers(time, normFlux, initialResiduals, segments, noiseSigma, config);
 
-        // Identify coherent downward dips (e.g. candidate transits) so the second-pass continuum
-        // baseline does not get pulled down during transit events
+        // Identify coherent downward dips (e.g. candidate transits, including weak 100 ppm signals)
+        // using a 3-point local running mean < -1.5 * noiseSigma so the second-pass continuum
+        // baseline does not get pulled down during shallow or deep transit events.
         boolean[] baselineExcludeMask = Arrays.copyOf(outlierMask, n);
         if (config.protectConsecutiveDips()) {
-            double dipThreshold = -3.0 * Math.max(noiseSigma, 1e-9);
+            double sig = Math.max(noiseSigma, 1e-9);
+            double singleDipThreshold = -2.2 * sig;
+            double boxcarDipThreshold = -1.35 * sig;
             for (ObservationSegment seg : segments) {
-                for (int i = seg.startIndex(); i <= seg.endIndex(); i++) {
-                    if (initialResiduals[i] < dipThreshold) {
-                        boolean prevDip = (i > seg.startIndex()) && (initialResiduals[i - 1] < dipThreshold);
-                        boolean nextDip = (i < seg.endIndex()) && (initialResiduals[i + 1] < dipThreshold);
+                int sStart = seg.startIndex();
+                int sEnd = seg.endIndex();
+                for (int i = sStart; i <= sEnd; i++) {
+                    if (initialResiduals[i] < singleDipThreshold) {
+                        boolean prevDip = (i > sStart) && (initialResiduals[i - 1] < singleDipThreshold);
+                        boolean nextDip = (i < sEnd) && (initialResiduals[i + 1] < singleDipThreshold);
                         if (prevDip || nextDip) {
                             baselineExcludeMask[i] = true;
+                        }
+                    }
+                    // Also check 3-cadence running mean for weak shallow transits (SNR ~ 1.5 - 3 per point)
+                    if (i > sStart && i < sEnd) {
+                        double mean3 = (initialResiduals[i - 1] + initialResiduals[i] + initialResiduals[i + 1]) / 3.0;
+                        if (mean3 < boxcarDipThreshold) {
+                            baselineExcludeMask[i - 1] = true;
+                            baselineExcludeMask[i] = true;
+                            baselineExcludeMask[i + 1] = true;
                         }
                     }
                 }
@@ -268,8 +282,13 @@ public class LightCurvePreprocessor {
     }
 
     /**
-     * Computes a time-windowed sliding median strictly within a single contiguous segment [startIdx, endIdx].
+     * Computes a time-windowed stellar continuum trend strictly within a single contiguous segment [startIdx, endIdx].
      * Uses two-pointer window bounds [left, right] such that |time[j] - time[i]| <= halfWindowDays.
+     *
+     * <p>To prevent curved stellar variations (e.g., sinusoidal starspot rotation) from inducing
+     * second-order concavity bias or boundary lag that can overwhelm weak 100-200 ppm signals,
+     * evaluates a local robust 2nd-order polynomial (Savitzky-Golay / Huber-weighted quadratic)
+     * across the unmasked points in the window, anchored by the window median if the matrix is ill-conditioned.
      */
     private void computeSegmentSlidingMedian(
             double[] time,
@@ -281,20 +300,32 @@ public class LightCurvePreprocessor {
             double[] outBaseline
     ) {
         double halfWindow = 0.5 * windowDays;
+        double segStartT = time[startIdx];
+        double segEndT = time[endIdx];
         int left = startIdx;
         int right = startIdx;
 
         int maxWindowLen = endIdx - startIdx + 1;
         double[] buffer = new double[maxWindowLen];
+        double[] timeBuffer = new double[maxWindowLen];
 
         for (int i = startIdx; i <= endIdx; i++) {
             double ti = time[i];
 
-            while (left < i && (ti - time[left]) > halfWindow) {
+            double winMinT = Math.max(segStartT, Math.min(ti - halfWindow, segEndT - windowDays));
+            double winMaxT = Math.min(segEndT, Math.max(ti + halfWindow, segStartT + windowDays));
+
+            while (left < endIdx && time[left] < winMinT) {
                 left++;
             }
-            while (right < endIdx && (time[right + 1] - ti) <= halfWindow) {
+            while (left > startIdx && time[left - 1] >= winMinT) {
+                left--;
+            }
+            while (right < endIdx && time[right + 1] <= winMaxT) {
                 right++;
+            }
+            while (right > left && time[right] > winMaxT) {
+                right--;
             }
 
             int count = 0;
@@ -302,13 +333,70 @@ public class LightCurvePreprocessor {
                 if (excludeMask == null || !excludeMask[j]) {
                     double v = flux[j];
                     if (Double.isFinite(v)) {
-                        buffer[count++] = v;
+                        timeBuffer[count] = time[j] - ti;
+                        buffer[count] = v;
+                        count++;
                     }
                 }
             }
 
             if (count == 0) {
                 outBaseline[i] = flux[i];
+            } else if (count >= 12) {
+                // Compute window median and MAD to assign biweight/Huber robustness weights
+                double med = RobustStatistics.medianSlice(buffer, 0, count);
+                double mad = 0.0;
+                double[] devs = new double[count];
+                for (int k = 0; k < count; k++) {
+                    devs[k] = Math.abs(buffer[k] - med);
+                }
+                Arrays.sort(devs);
+                mad = (count % 2 == 1) ? devs[count / 2] : 0.5 * (devs[count / 2 - 1] + devs[count / 2]);
+                double robSig = Math.max(RobustStatistics.MAD_TO_STD_FACTOR * mad, 1e-7);
+
+                // Fit local tricube-distance + Huber-residual weighted quadratic y(dt) = c0 + c1*dt + c2*dt^2
+                // Evaluated at dt = 0, the trend estimate is simply c0!
+                double maxDt = Math.max(Math.abs(timeBuffer[0]), Math.abs(timeBuffer[count - 1]));
+                if (maxDt < 1e-6) {
+                    outBaseline[i] = med;
+                    continue;
+                }
+
+                double s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
+                double sy0 = 0, sy1 = 0, sy2 = 0;
+                for (int k = 0; k < count; k++) {
+                    double u = timeBuffer[k] / maxDt; // scaled in [-1, 1]
+                    double absU = Math.min(1.0, Math.abs(u));
+                    double tri = 1.0 - absU * absU * absU;
+                    double wDist = tri * tri * tri;
+                    double r = Math.abs(buffer[k] - med) / (3.5 * robSig);
+                    double wRob = (r <= 1.0) ? (1.0 - r * r) * (1.0 - r * r) : 1e-4;
+                    double w = wDist * wRob;
+
+                    double u2 = u * u;
+                    s0 += w;
+                    s1 += w * u;
+                    s2 += w * u2;
+                    s3 += w * u * u2;
+                    s4 += w * u2 * u2;
+
+                    double wy = w * buffer[k];
+                    sy0 += wy;
+                    sy1 += wy * u;
+                    sy2 += wy * u2;
+                }
+
+                // Solve 3x3 normal equations for c0 (value at dt=0) using Cramer's rule
+                double det = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s2 * s3) + s2 * (s1 * s3 - s2 * s2);
+                if (Math.abs(det) > 1e-12) {
+                    double det0 = sy0 * (s2 * s4 - s3 * s3) - s1 * (sy1 * s4 - sy2 * s3) + s2 * (sy1 * s3 - sy2 * s2);
+                    double c0 = det0 / det;
+                    if (Double.isFinite(c0) && Math.abs(c0 - med) < 5.0 * robSig) {
+                        outBaseline[i] = c0;
+                        continue;
+                    }
+                }
+                outBaseline[i] = med;
             } else {
                 Arrays.sort(buffer, 0, count);
                 int mid = count / 2;

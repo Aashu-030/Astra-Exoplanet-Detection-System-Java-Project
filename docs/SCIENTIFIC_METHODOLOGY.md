@@ -66,17 +66,35 @@ A visually flatter light curve is **not** automatically a scientifically superio
 
 ## 4. Signal Detection: Box-Least-Squares (BLS)
 
-The Box-Least-Squares algorithm (Kovács, Zucker & Mazeh, 2002) models periodic transits as inverted box-shaped dips:
+ASTRA implements the exact weighted least-squares Box-Least-Squares (BLS) algorithm of Kovács, Zucker & Mazeh (2002), *"A box-fitting algorithm in the search for periodic transits"*, A&A 391, 369–377.
 
-1. Phase folding: For test trial period $P$ and reference epoch $T_0$, fold timestamps into phase $\phi \in [0, 1)$:
-   $$\phi_i = \left( \frac{t_i - T_0}{P} \right) \bmod 1$$
-2. Binning and least-squares box fitting:
-   Calculate signal residue (SR) across trial durations $q = T_{dur}/P$:
-   $$SR = \max_{q, \phi} \frac{s^2}{r (1 - r)}$$
-   where $s$ and $r$ are phase-binned flux weighted terms.
-3. Signal Detection Efficiency (SDE):
-   $$SDE = \frac{SR_{peak} - \langle SR \rangle}{\sigma_{SR}}$$
-   Detections typically require $SDE \ge 7.0$ for candidate qualification.
+### 4.1 Mathematical Formulation (`BoxLeastSquaresAnalyzer`)
+
+1. **Inverse-Variance Weighting & Zero-Mean Centering**:
+   Given detrended relative flux values $x_i$ and uncertainties $\sigma_i$, we define normalized inverse-variance weights $w_i$ and zero-mean centered measurements $\tilde{x}_i$:
+   $$W = \sum_{k=1}^{N} \sigma_k^{-2}, \quad w_i = \frac{\sigma_i^{-2}}{W}, \quad \bar{x}_w = \sum_{i=1}^{N} w_i x_i, \quad \tilde{x}_i = x_i - \bar{x}_w$$
+   such that $\sum w_i = 1$ and $\sum w_i \tilde{x}_i = 0$.
+2. **Frequency Grid Generation**:
+   To prevent phase slippage exceeding a fraction of the transit duration across the observation baseline $T_{\text{base}} = t_{\max} - t_{\min}$, trial frequencies $f = 1/P$ are sampled uniformly over $[1/P_{\max}, 1/P_{\min}]$ with step:
+   $$\Delta f = \frac{q_{\text{char}}}{\text{oversampling} \times T_{\text{base}}}$$
+3. **Phase Folding & Circular Prefix-Sum Binning**:
+   For each trial period $P$, relative timestamps $\Delta t_i = t_i - t_{\min}$ are folded into $M$ phase bins ($m \in \{0, \dots, M-1\}$):
+   $$\phi_i = \left(\frac{\Delta t_i}{P}\right) \bmod 1, \quad m = \lfloor M \phi_i \rfloor$$
+   Each bin accumulates weight $r_m = \sum_{i \in B_m} w_i$ and weighted flux deficit $s_m = \sum_{i \in B_m} w_i \tilde{x}_i$. Extending $r_m$ and $s_m$ to circular prefix arrays of length $2M$ allows $\mathcal{O}(1)$ evaluation of any contiguous box $[j_1, j_1 + k - 1]$ wrapping across phase $\phi = 1 \to 0$:
+   $$r(j_1, k) = \sum_{m=j_1}^{j_1+k-1} r_m, \quad s(j_1, k) = \sum_{m=j_1}^{j_1+k-1} s_m$$
+4. **Signal Residue ($SR$) Maximization & Parameter Estimation**:
+   Restricting strictly to flux dips ($s < 0$, so in-transit level $L < H$), the Signal Residue at period $P$ is:
+   $$SR(P) = \max_{j_1, k} \sqrt{\frac{s(j_1, k)^2}{r(j_1, k)\,\left[1 - r(j_1, k)\right]}}$$
+   At the optimal box $(j_1^*, k^*)$, the closed-form weighted least-squares step levels and transit depth $\delta$ are:
+   $$L = \bar{x}_w + \frac{s}{r}, \quad H = \bar{x}_w - \frac{s}{1 - r}, \quad \delta = H - L = \frac{-s}{r(1 - r)}$$
+   with formal $1\sigma$ uncertainty propagated from the measurement weights:
+   $$\sigma_\delta = \frac{1}{\sqrt{W \, r(1 - r)}}, \quad \text{SNR}_\delta = \frac{\delta}{\sigma_\delta}, \quad \Delta \chi^2 = W \cdot SR^2$$
+5. **Signal Detection Efficiency ($SDE$)**:
+   To remove the monotonic red-noise baseline rise in $SR(P)$ toward longer periods, ASTRA subtracts a local running median continuum $B_{SR}(P)$ across the periodogram and normalizes by the robust Gaussian-equivalent scatter of the signed residuals $R(P) = SR(P) - B_{SR}(P)$:
+   $$SDE(P) = \frac{\max\left(0,\, SR(P) - B_{SR}(P)\right)}{1.4826022 \times \text{MAD}\left(R(P)\right)}$$
+   **Important Interpretation Rule**: $SDE$ measures the prominence of a periodic box-shaped dip relative to the periodogram noise floor; it is **not** a calibrated false-alarm probability or Bayesian planet probability.
+6. **Multi-Event Verification & Harmonic Alias Identification**:
+   Candidate peaks are required to exhibit at least $N_{\text{min}}$ distinct observed transits, with at least two separate transit windows contributing a genuine flux deficit (preventing a single deep glitch from aliasing with flat noise). Lower-ranked candidates at integer ratios ($1:2, 2:1, 1:3, 3:1, 2:3, 3:2, 1:4, 4:1$) of a stronger peak are automatically labeled as harmonics.
 
 ## 5. False Positive Vetting Criteria
 

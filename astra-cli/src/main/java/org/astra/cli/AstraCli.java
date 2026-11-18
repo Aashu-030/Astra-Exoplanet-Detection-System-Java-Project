@@ -4,13 +4,9 @@ import org.astra.astronomy.csv.CsvLightCurveReader;
 import org.astra.astronomy.fits.FitsLightCurveReader;
 import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.astronomy.model.ObservationMetadata;
+import org.astra.core.bls.*;
 import org.astra.core.model.LightCurve;
-import org.astra.core.preprocessing.LightCurvePreprocessor;
-import org.astra.core.preprocessing.ObservationSegment;
-import org.astra.core.preprocessing.PreprocessedLightCurve;
-import org.astra.core.preprocessing.PreprocessedLightCurveExporter;
-import org.astra.core.preprocessing.PreprocessingConfig;
-import org.astra.core.preprocessing.PreprocessingStatistics;
+import org.astra.core.preprocessing.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -79,6 +75,16 @@ public class AstraCli {
             return;
         }
 
+        if ("detect-transits".equalsIgnoreCase(args[0])) {
+            if (args.length < 2) {
+                System.err.println("Error: detect-transits requires a FITS or CSV file path.");
+                System.err.println("Usage: astra-cli detect-transits <path> [--min-period=0.3] [--max-period=4.0] [--min-dur=0.8] [--max-dur=5.0] [--out-candidates=path.json] [--out-periodogram=path.csv]");
+                return;
+            }
+            executeDetectTransits(args);
+            return;
+        }
+
         System.err.println("Unknown command: " + args[0]);
         printHelp();
     }
@@ -88,6 +94,7 @@ public class AstraCli {
         System.out.println("Commands:");
         System.out.println("  load-fits <path>                Load and summarize an astronomical FITS light curve");
         System.out.println("  preprocess-fits <path> [outCsv] Run transit-preserving preprocessing on a FITS file");
+        System.out.println("  detect-transits <path> [opts]   Run Box Least Squares (BLS) periodic transit search on FITS/CSV");
         System.out.println("  load-csv <path> [target]        Load and summarize a CSV light curve");
         System.out.println("  demo                            Run a baseline synthetic light-curve demonstration");
         System.out.println("  --version                       Print version information");
@@ -208,6 +215,101 @@ public class AstraCli {
         } catch (Exception ex) {
             log.error("Failed to preprocess FITS file: {}", ex.getMessage(), ex);
             System.err.println("FITS Preprocessing Error: " + ex.getMessage());
+        }
+    }
+
+    private static void executeDetectTransits(String[] args) {
+        try {
+            Path inputPath = Paths.get(args[1]);
+            String fileName = inputPath.getFileName().toString().toLowerCase(Locale.ROOT);
+
+            BlsConfig defBls = BlsConfig.defaultShortPeriodSearch();
+            PreprocessingConfig defPrep = PreprocessingConfig.defaultTransitPreserving();
+
+            double minP = defBls.minPeriodDays();
+            double maxP = defBls.maxPeriodDays();
+            double minDur = defBls.minDurationHours();
+            double maxDur = defBls.maxDurationHours();
+            int minTransits = defBls.minObservedTransits();
+            int phaseBins = defBls.phaseBins();
+            double detrendWin = defPrep.detrendWindowDays();
+            String outCandidatesJson = null;
+            String outPeriodogramCsv = null;
+
+            for (int i = 2; i < args.length; i++) {
+                String arg = args[i];
+                if (arg.startsWith("--min-period=")) {
+                    minP = Double.parseDouble(arg.substring("--min-period=".length()));
+                } else if (arg.startsWith("--max-period=")) {
+                    maxP = Double.parseDouble(arg.substring("--max-period=".length()));
+                } else if (arg.startsWith("--min-dur=")) {
+                    minDur = Double.parseDouble(arg.substring("--min-dur=".length()));
+                } else if (arg.startsWith("--max-dur=")) {
+                    maxDur = Double.parseDouble(arg.substring("--max-dur=".length()));
+                } else if (arg.startsWith("--min-transits=")) {
+                    minTransits = Integer.parseInt(arg.substring("--min-transits=".length()));
+                } else if (arg.startsWith("--phase-bins=")) {
+                    phaseBins = Integer.parseInt(arg.substring("--phase-bins=".length()));
+                } else if (arg.startsWith("--detrend-window=")) {
+                    detrendWin = Double.parseDouble(arg.substring("--detrend-window=".length()));
+                } else if (arg.startsWith("--out-candidates=")) {
+                    outCandidatesJson = arg.substring("--out-candidates=".length());
+                } else if (arg.startsWith("--out-periodogram=")) {
+                    outPeriodogramCsv = arg.substring("--out-periodogram=".length());
+                }
+            }
+
+            AstronomicalDataSet dataset;
+            if (fileName.endsWith(".fits") || fileName.endsWith(".fits.gz")) {
+                dataset = new FitsLightCurveReader().read(inputPath);
+            } else {
+                dataset = new CsvLightCurveReader().read(inputPath, inputPath.getFileName().toString());
+            }
+
+            PreprocessingConfig prepCfg = new PreprocessingConfig(
+                    defPrep.upperSigmaClip(), defPrep.lowerSigmaClip(), defPrep.protectConsecutiveDips(),
+                    defPrep.gapThresholdDays(), detrendWin, true);
+            PreprocessedLightCurve prep = new LightCurvePreprocessor().process(dataset.getLightCurve(), prepCfg);
+
+            BlsConfig blsCfg = new BlsConfig(
+                    minP, maxP, minDur, maxDur,
+                    defBls.durationGridSteps(), phaseBins, defBls.oversamplingFactor(),
+                    defBls.maxTrialPeriods(), minTransits, defBls.minInTransitPoints(),
+                    defBls.topCandidatesCount(), defBls.workerThreads());
+
+            BoxLeastSquaresAnalyzer analyzer = new BoxLeastSquaresAnalyzer();
+            BlsPeriodogram pgram = analyzer.analyze(prep.getDetrendedLightCurve(), blsCfg, null, null);
+
+            System.out.println("\n=== ASTRA Phase 3B Box Least Squares (BLS) Transit Detection Report ===");
+            System.out.println("Target Identifier:      " + pgram.getTargetId() + " (" + dataset.getMetadata().mission().getDisplayName() + ")");
+            System.out.println("Observation Baseline:   " + String.format(Locale.US, "%.4f days (%d clean epochs)", pgram.getObservationBaselineDays(), prep.getDetrendedLightCurve().size()));
+            System.out.println("Period Search Range:    [" + String.format(Locale.US, "%.4f, %.4f] days (%d trial periods)", minP, maxP, pgram.getEvaluatedPeriodsCount()));
+            System.out.println("Duration Search Range:  [" + String.format(Locale.US, "%.2f, %.2f] hours", minDur, maxDur));
+            System.out.println("Computation Time:       " + pgram.getExecutionTimeMs() + " ms");
+            System.out.println("\n--- Ranked Candidate Periodic Signals ---");
+            for (BlsCandidate c : pgram.getCandidates()) {
+                System.out.println(String.format(Locale.US,
+                        "  Rank #%2d | P = %9.6f d | T0 = %14.6f BJD | Dur = %5.2f h | Depth = %7.1f +/- %4.1f ppm (SNR=%6.2f) | SDE = %6.2f | Transits = %3d (pts=%3d) | %s | Warnings=%s",
+                        c.rank(), c.periodDays(), c.transitEpochBjd(), c.durationHours(),
+                        c.transitDepthPpm(), c.transitDepthUncertaintyPpm(), c.depthSnr(),
+                        c.sde(), c.observedTransitCount(), c.inTransitPointCount(),
+                        c.harmonicRelation(), c.warningFlags()));
+            }
+            System.out.println("=======================================================================\n");
+
+            if (outCandidatesJson != null && !outCandidatesJson.isBlank()) {
+                Path outJ = Paths.get(outCandidatesJson);
+                BlsResultExporter.exportCandidatesJson(pgram, outJ);
+                System.out.println("Exported ranked BLS candidates JSON to: " + outJ.toAbsolutePath());
+            }
+            if (outPeriodogramCsv != null && !outPeriodogramCsv.isBlank()) {
+                Path outP = Paths.get(outPeriodogramCsv);
+                BlsResultExporter.exportPeriodogramCsv(pgram, outP);
+                System.out.println("Exported BLS periodogram CSV to: " + outP.toAbsolutePath());
+            }
+        } catch (Exception ex) {
+            log.error("Failed to execute BLS transit search: {}", ex.getMessage(), ex);
+            System.err.println("BLS Detection Error: " + ex.getMessage());
         }
     }
 

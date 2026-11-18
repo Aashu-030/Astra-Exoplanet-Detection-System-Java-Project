@@ -4,6 +4,11 @@ import nom.tam.fits.FitsException;
 import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.astronomy.model.Mission;
 import org.astra.astronomy.model.ObservationMetadata;
+import org.astra.core.bls.BlsCandidate;
+import org.astra.core.bls.BlsConfig;
+import org.astra.core.bls.BlsPeriodogram;
+import org.astra.core.bls.BlsResultExporter;
+import org.astra.core.bls.BoxLeastSquaresAnalyzer;
 import org.astra.core.model.LightCurve;
 import org.astra.core.preprocessing.LightCurvePreprocessor;
 import org.astra.core.preprocessing.PreprocessedLightCurve;
@@ -158,5 +163,94 @@ class FitsLightCurveReaderTest {
         PreprocessedLightCurveExporter.exportFullTableCsv(result, exported);
         assertTrue(Files.exists(exported));
         assertTrue(Files.size(exported) > 10_000);
+    }
+
+    @Test
+    @DisplayName("Should execute blind BLS transit search on authentic Kepler-10 Q0 FITS without hardcoded priors")
+    void testBlindBlsSearchOnRealKepler10Quarter0(@TempDir Path tempDir) throws Exception {
+        URL resource = getClass().getResource("/fits/kplr010666592-2009131105131_llc.fits");
+        assertNotNull(resource);
+        Path fitsPath = Path.of(resource.toURI());
+
+        AstronomicalDataSet dataset = reader.read(fitsPath);
+        LightCurvePreprocessor preprocessor = new LightCurvePreprocessor();
+        PreprocessedLightCurve prep = preprocessor.process(dataset.getLightCurve());
+
+        // General blind search over [0.3, 4.0] days, durations [0.8, 5.0] hours, >= 3 transits
+        BlsConfig blindConfig = BlsConfig.defaultShortPeriodSearch();
+        BoxLeastSquaresAnalyzer bls = new BoxLeastSquaresAnalyzer();
+        BlsPeriodogram periodogram = bls.analyze(prep.getDetrendedLightCurve(), blindConfig, null, null);
+
+        assertFalse(periodogram.getCandidates().isEmpty(), "Blind BLS search on Kepler-10 Q0 must produce candidates");
+        BlsCandidate top = periodogram.getTopCandidate();
+        assertNotNull(top);
+
+        // Save periodogram and candidate report
+        Path pgramCsv = tempDir.resolve("kepler10_q0_bls_periodogram.csv");
+        Path candsJson = tempDir.resolve("kepler10_q0_bls_candidates.json");
+        BlsResultExporter.exportPeriodogramCsv(periodogram, pgramCsv);
+        BlsResultExporter.exportCandidatesJson(periodogram, candsJson);
+        assertTrue(Files.exists(pgramCsv));
+        assertTrue(Files.exists(candsJson));
+
+        System.out.println("=== BLIND KEPLER-10 Q0 BLS TOP CANDIDATES (PASS 1: UNMASKED) ===");
+        for (BlsCandidate c : periodogram.getCandidates()) {
+            System.out.printf("Rank #%d: P=%.6f d | T0=%.6f BJD | Dur=%.2f h | Depth=%.1f +/- %.1f ppm (SNR=%.2f) | SDE=%.2f | Transits=%d (pts=%d) | %s | Flags=%s%n",
+                    c.rank(), c.periodDays(), c.transitEpochBjd(), c.durationHours(),
+                    c.transitDepthPpm(), c.transitDepthUncertaintyPpm(), c.depthSnr(),
+                    c.sde(), c.observedTransitCount(), c.inTransitPointCount(), c.harmonicRelation(), c.warningFlags());
+        }
+
+        // If Pass 1 is dominated by a single deep transit alias, perform Pass 2
+        if (top.warningFlags().contains("SINGLE_TRANSIT_DOMINATED_ALIAS") || top.transitDepthPpm() > 1000.0) {
+            LightCurve maskedLc = bls.maskTransitCandidate(
+                    prep.getDetrendedLightCurve(), top.periodDays(), top.transitEpochBjd(), top.durationHours() * 1.5);
+            BlsPeriodogram pass2 = bls.analyze(maskedLc, blindConfig, null, null);
+            System.out.println("=== BLIND KIC 10666592 (HAT-P-7b / Kepler-2b) Q0 PASS 2 (RESIDUALS AFTER MASKING) ===");
+            for (BlsCandidate c : pass2.getCandidates()) {
+                System.out.printf("Pass2 Rank #%d: P=%.6f d | T0=%.6f BJD | Dur=%.2f h | Depth=%.1f +/- %.1f ppm (SNR=%.2f) | SDE=%.2f | Transits=%d (pts=%d) | %s | Flags=%s%n",
+                        c.rank(), c.periodDays(), c.transitEpochBjd(), c.durationHours(),
+                        c.transitDepthPpm(), c.transitDepthUncertaintyPpm(), c.depthSnr(),
+                        c.sde(), c.observedTransitCount(), c.inTransitPointCount(), c.harmonicRelation(), c.warningFlags());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Should execute blind BLS transit search on authentic Kepler-10 (KIC 11904151) Q2 observation and recover Kepler-10b")
+    void testBlindBlsSearchOnTrueKepler10Quarter2(@TempDir Path tempDir) throws Exception {
+        URL resource = getClass().getResource("/fits/kplr011904151-2009259160929_llc.fits");
+        assertNotNull(resource, "Authentic Kepler-10 (KIC 11904151) Q2 FITS must exist in test resources");
+        Path fitsPath = Path.of(resource.toURI());
+
+        AstronomicalDataSet dataset = reader.read(fitsPath);
+        LightCurvePreprocessor preprocessor = new LightCurvePreprocessor();
+        PreprocessedLightCurve prep = preprocessor.process(dataset.getLightCurve());
+
+        BlsConfig blindConfig = BlsConfig.defaultShortPeriodSearch();
+        BoxLeastSquaresAnalyzer bls = new BoxLeastSquaresAnalyzer();
+        BlsPeriodogram periodogram = bls.analyze(prep.getDetrendedLightCurve(), blindConfig, null, null);
+
+        System.out.println("=== BLIND KEPLER-10 (KIC 11904151) Q2 BLS TOP CANDIDATES ===");
+        for (BlsCandidate c : periodogram.getCandidates()) {
+            System.out.printf("Kepler-10 Q2 Rank #%d: P=%.6f d | T0=%.6f BJD | Dur=%.2f h | Depth=%.1f +/- %.1f ppm (SNR=%.2f) | SDE=%.2f | Transits=%d (pts=%d) | %s | Flags=%s%n",
+                    c.rank(), c.periodDays(), c.transitEpochBjd(), c.durationHours(),
+                    c.transitDepthPpm(), c.transitDepthUncertaintyPpm(), c.depthSnr(),
+                    c.sde(), c.observedTransitCount(), c.inTransitPointCount(), c.harmonicRelation(), c.warningFlags());
+        }
+
+        // Export Kepler-10 Q2 results
+        Path pgramCsv = tempDir.resolve("kepler10_kic11904151_q2_bls_periodogram.csv");
+        Path candsJson = tempDir.resolve("kepler10_kic11904151_q2_bls_candidates.json");
+        BlsResultExporter.exportPeriodogramCsv(periodogram, pgramCsv);
+        BlsResultExporter.exportCandidatesJson(periodogram, candsJson);
+        assertTrue(Files.exists(pgramCsv));
+        assertTrue(Files.exists(candsJson));
+
+        BlsCandidate top = periodogram.getTopCandidate();
+        assertNotNull(top);
+        assertEquals(0.83749, top.periodDays(), 0.001, "Blind BLS search on Kepler-10 Q2 must recover P ≈ 0.8375 d as Rank #1");
+        assertEquals(152.0, top.transitDepthPpm(), 25.0, "Recovered transit depth must be consistent with ~152 ppm");
+        assertTrue(top.sde() > 30.0, "Kepler-10b Q2 detection must have high SDE > 30");
     }
 }

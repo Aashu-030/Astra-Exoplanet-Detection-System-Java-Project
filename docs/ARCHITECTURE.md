@@ -39,9 +39,9 @@ ASTRA is engineered as a clean, multi-module Maven system. The modules are stric
 - **Responsibilities**: Pure scientific and mathematical calculations.
 - **Key Concepts**:
   - `LightCurve`: Immutable representation of photometric time series $(t, F, \sigma_F)$.
-  - Preprocessing: Outlier rejection (sigma clipping), median filter detrending, Savitzky-Golay filtering.
-  - Signal Search: Box-Least-Squares (BLS) and Transit Least Squares (TLS) algorithms.
-  - Parameter Extraction: Transit epoch ($T_0$), orbital period ($P$), transit duration ($T_{dur}$), transit depth ($\delta \approx (R_p / R_*)^2$).
+  - `org.astra.core.preprocessing`: Transit-preserving preprocessing (`LightCurvePreprocessor`, `RobustStatistics`, `ObservationSegment`, `PreprocessingConfig`, `PreprocessedLightCurve`, `PreprocessedLightCurveExporter`).
+  - `org.astra.core.bls`: Weighted Box-Least-Squares periodic transit search (`BoxLeastSquaresAnalyzer`, `BlsConfig`, `BlsPeriodogram`, `BlsCandidate`, `PhaseFolder`, `BlsResultExporter`).
+  - `org.astra.core.security`: Defensive file and numerical bounds validators (`SecurePathValidator`, `NumericalBoundsValidator`).
 - **Dependencies**: SLF4J, JUnit 5. Zero GUI or network dependencies.
 
 ### 2. `astra-astronomy`
