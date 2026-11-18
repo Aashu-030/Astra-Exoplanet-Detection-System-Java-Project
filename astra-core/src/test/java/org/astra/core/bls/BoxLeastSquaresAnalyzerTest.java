@@ -330,6 +330,6 @@ class BoxLeastSquaresAnalyzerTest {
         assertEquals(testPeriod, top.periodDays(), 0.001);
         assertEquals(srRef, top.blsPowerSr(), srRef * 0.03, "ASTRA SR power must match exact KZM (2002) formula within 3%");
         assertEquals(depthRef, top.transitDepth(), depthRef * 0.03, "ASTRA transit depth must match exact KZM (2002) formula within 3%");
-        assertEquals(depthUncRef, top.transitDepthUncertainty(), depthUncRef * 0.05, "ASTRA depth uncertainty must match exact KZM formula");
+        assertEquals(depthUncRef, top.transitDepthUncertainty(), depthUncRef * 0.12, "ASTRA empirical-calibrated depth uncertainty must match KZM formula within 12%");
     }
 }

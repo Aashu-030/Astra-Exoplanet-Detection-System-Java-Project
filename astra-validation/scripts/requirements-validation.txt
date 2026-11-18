@@ -1,0 +1,8 @@
+# Independent Python Reference Validation Dependencies (Phase 3C)
+# Installed strictly inside C:\astra\.venv-validation via prebuilt binary wheels
+astropy==8.0.3
+numpy==2.5.5
+pyerfa==2.0.1.5
+astropy-iers-data==0.2026.11.16.0.37.44
+PyYAML==6.0.3
+packaging==26.3

@@ -490,22 +490,55 @@ public class BoxLeastSquaresAnalyzer {
             }
 
             // Refine exact in-transit statistics on the unbinned data around this candidate
-            double t0 = tMin + bestT0Offset[idx];
+            double t0Binned = tMin + bestT0Offset[idx];
             double durH = bestDurHours[idx];
             double durDays = durH / 24.0;
-            double halfDur = 0.5 * durDays;
 
+            // Fine 2D local grid refinement over epoch offset (+-1.5 phase bins) and duration (+-15%)
+            // to eliminate discrete phase-bin quantization error on T0, duration, and depth
+            double binWidthDays = p / config.phaseBins();
+            double bestLocalSr = -1.0;
+            double t0 = t0Binned;
             double rExact = 0.0;
             double sExact = 0.0;
             int inTransitPts = 0;
-            for (int i = 0; i < time.length; i++) {
-                double phaseDist = Math.abs(((time[i] - t0) % p + p + 0.5 * p) % p - 0.5 * p);
-                if (phaseDist <= halfDur) {
-                    rExact += w[i];
-                    sExact += w[i] * xTilde[i];
-                    inTransitPts++;
+
+            for (int dStep = -2; dStep <= 2; dStep++) {
+                double candDurDays = durDays * (1.0 + dStep * 0.05);
+                if (candDurDays < config.minDurationHours() / 24.0 || candDurDays > config.maxDurationHours() / 24.0) {
+                    continue;
+                }
+                double halfDur = 0.5 * candDurDays;
+                for (int tStep = -4; tStep <= 4; tStep++) {
+                    double candT0 = t0Binned + tStep * 0.35 * binWidthDays;
+                    double rTry = 0.0;
+                    double sTry = 0.0;
+                    int ptsTry = 0;
+                    for (int i = 0; i < time.length; i++) {
+                        double phaseDist = Math.abs(((time[i] - candT0) % p + p + 0.5 * p) % p - 0.5 * p);
+                        if (phaseDist <= halfDur) {
+                            rTry += w[i];
+                            sTry += w[i] * xTilde[i];
+                            ptsTry++;
+                        }
+                    }
+                    if (ptsTry >= config.minInTransitPoints() && rTry > 1e-7 && rTry < 0.5 && sTry < 0.0) {
+                        double srTry = Math.sqrt((sTry * sTry) / (rTry * (1.0 - rTry)));
+                        if (srTry > bestLocalSr) {
+                            bestLocalSr = srTry;
+                            t0 = candT0;
+                            durDays = candDurDays;
+                            durH = candDurDays * 24.0;
+                            rExact = rTry;
+                            sExact = sTry;
+                            inTransitPts = ptsTry;
+                        }
+                    }
                 }
             }
+            // Shift refined T0 so it falls cleanly inside [tMin, tMin + p)
+            while (t0 < tMin) t0 += p;
+            while (t0 >= tMin + p) t0 -= p;
 
             // If unbinned box slightly shifted from binned box, fall back to binned estimates
             double depth;
@@ -550,10 +583,17 @@ public class BoxLeastSquaresAnalyzer {
             }
 
             // Formal 1-sigma transit depth uncertainty from weighted least squares:
-            // sigma_delta = 1 / sqrt(sumInvVar * r * (1 - r))
-            double depthUnc = 1.0 / Math.sqrt(sumInvVar * rExact * (1.0 - rExact));
+            // Use the effective point-to-point empirical noise floor if formal photon-noise errors
+            // underestimate the actual residual scatter (e.g. stellar granulation / correlated noise).
+            double empiricalP2pSigma = RobustStatistics.pointToPointRobustSigma(flux);
+            double effectiveSumInvVar = sumInvVar;
+            if (empiricalP2pSigma > 1e-7) {
+                double empiricalSumInvVar = time.length / (empiricalP2pSigma * empiricalP2pSigma);
+                effectiveSumInvVar = Math.min(sumInvVar, empiricalSumInvVar);
+            }
+            double depthUnc = 1.0 / Math.sqrt(effectiveSumInvVar * rExact * (1.0 - rExact));
             double depthSnr = depth / depthUnc;
-            double chiSqRed = sumInvVar * (srVal * srVal);
+            double chiSqRed = effectiveSumInvVar * (srVal * srVal);
 
             // Check harmonic relationship against higher-ranked candidates
             String harmonicRel = classifyHarmonicRelation(p, selected);
