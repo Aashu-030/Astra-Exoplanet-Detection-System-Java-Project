@@ -63,6 +63,200 @@ public class PlanetaryCharacterizationEngine {
     }
 
     /**
+     * Characterizes a physical limb-darkened transit fit result ({@link org.astra.core.transit.TransitFitResult})
+     * using host-star parameters and explicit model assumptions.
+     *
+     * <p>Unlike a 1D rectangular box fit, the physical limb-darkened model provides a directly fitted
+     * planet-to-star radius ratio $R_p/R_*$ (corrected for stellar limb darkening, grazing impact parameter $b$,
+     * and finite-exposure integration smearing), as well as fitted impact parameter $b$ and derived orbital
+     * inclination $i = \arccos(b / (a/R_*))$.
+     */
+    public PlanetaryCharacterizationResult characterizeFromPhysicalFit(
+            String targetId,
+            org.astra.core.transit.TransitFitResult physicalFit,
+            StellarParameters star,
+            CharacterizationAssumptions assumptions,
+            CatalogPlanetReference catalogRef
+    ) {
+        Objects.requireNonNull(targetId, "targetId must not be null");
+        Objects.requireNonNull(physicalFit, "physicalFit must not be null");
+        Objects.requireNonNull(star, "star must not be null");
+        Objects.requireNonNull(assumptions, "assumptions must not be null");
+
+        double pDays = physicalFit.fittedPeriodDays().value();
+        double pSigmaDays = physicalFit.fittedPeriodDays().symmetricSigma();
+        double kVal = physicalFit.fittedRadiusRatioRpOverRs().value();
+        double kSigma = physicalFit.fittedRadiusRatioRpOverRs().symmetricSigma();
+
+        List<String> warnings = new ArrayList<>(physicalFit.warningFlags());
+        List<String> limitations = new ArrayList<>(physicalFit.scientificNotes());
+        limitations.add("Equilibrium temperature T_eq is a theoretical blackbody radiative-balance model estimate (Bond albedo A_B="
+                + assumptions.bondAlbedo() + ", heat factor f=" + assumptions.heatRedistributionFactor()
+                + "); it is NOT a directly measured atmospheric or surface temperature.");
+        limitations.add("Transit photometry alone does not measure planetary mass, bulk density, atmospheric composition, or habitability.");
+
+        boolean hasRStar = star.radiusSolar().isAvailable() && star.radiusSolar().value() > 0.0;
+        boolean hasMStar = star.massSolar().isAvailable() && star.massSolar().value() > 0.0;
+        boolean hasTeff = star.effectiveTempKelvin().isAvailable() && star.effectiveTempKelvin().value() > 0.0;
+
+        MeasuredParameter kAnalytic = physicalFit.fittedRadiusRatioRpOverRs();
+
+        // Analytical Planet Radius from physically fitted Rp/R*
+        MeasuredParameter rpEarthAnalytic = MeasuredParameter.unavailable("R_earth");
+        if (hasRStar) {
+            double rStar = star.radiusSolar().value();
+            double rStarUp = Double.isFinite(star.radiusSolar().upperUncertainty()) ? star.radiusSolar().upperUncertainty() : 0.0;
+            double rStarLow = Double.isFinite(star.radiusSolar().lowerUncertainty()) ? star.radiusSolar().lowerUncertainty() : rStarUp;
+            double rpEarth = kVal * rStar * SOLAR_TO_EARTH_RADII;
+            double relVarUp = Math.pow(kSigma / kVal, 2) + Math.pow(rStarUp / rStar, 2);
+            double relVarLow = Math.pow(kSigma / kVal, 2) + Math.pow(rStarLow / rStar, 2);
+            rpEarthAnalytic = new MeasuredParameter(
+                    rpEarth,
+                    rpEarth * Math.sqrt(relVarUp),
+                    rpEarth * Math.sqrt(relVarLow),
+                    "R_earth",
+                    "Physical Limb-Darkened Fit: (Rp/R*)_fit * R_*"
+            );
+        }
+
+        // Analytical Semi-Major Axis
+        MeasuredParameter aAuAnalytic = MeasuredParameter.unavailable("AU");
+        if (hasMStar) {
+            double mStar = star.massSolar().value();
+            double mStarSig = star.massSolar().symmetricSigma();
+            double aAu = computeSemiMajorAxisAu(pDays, mStar);
+            double relVar = Math.pow((1.0 / 3.0) * (mStarSig / mStar), 2) + Math.pow((2.0 / 3.0) * (pSigmaDays / pDays), 2);
+            aAuAnalytic = MeasuredParameter.ofSymmetric(aAu, aAu * Math.sqrt(relVar), "AU",
+                    "Analytical Kepler's 3rd Law: ((G M_* P^2)/(4 pi^2))^(1/3)");
+        }
+
+        // Analytical Equilibrium Temperature
+        MeasuredParameter tEqAnalytic = MeasuredParameter.unavailable("K");
+        if (hasRStar && hasMStar && hasTeff) {
+            double rStar = star.radiusSolar().value();
+            double rStarSig = star.radiusSolar().symmetricSigma();
+            double mStar = star.massSolar().value();
+            double mStarSig = star.massSolar().symmetricSigma();
+            double teff = star.effectiveTempKelvin().value();
+            double teffSig = star.effectiveTempKelvin().symmetricSigma();
+            double aAu = computeSemiMajorAxisAu(pDays, mStar);
+            double teq = computeEquilibriumTempK(teff, rStar, aAu, assumptions.bondAlbedo(), assumptions.heatRedistributionFactor());
+            double relVar = Math.pow(teffSig / teff, 2)
+                    + Math.pow(0.5 * (rStarSig / rStar), 2)
+                    + Math.pow((1.0 / 6.0) * (mStarSig / mStar), 2)
+                    + Math.pow((1.0 / 3.0) * (pSigmaDays / pDays), 2);
+            tEqAnalytic = MeasuredParameter.ofSymmetric(teq, teq * Math.sqrt(relVar), "K",
+                    "Analytical Radiative Balance (A_B=" + assumptions.bondAlbedo() + ", f=" + assumptions.heatRedistributionFactor() + ")");
+        }
+
+        // Monte Carlo Uncertainty Propagation on physically fitted Rp/R*
+        int nMc = assumptions.monteCarloSamples();
+        Random rng = new Random(assumptions.randomSeed());
+        double[] mcK = new double[nMc];
+        double[] mcRpEarth = hasRStar ? new double[nMc] : null;
+        double[] mcRpJup = hasRStar ? new double[nMc] : null;
+        double[] mcRpKm = hasRStar ? new double[nMc] : null;
+        double[] mcAAu = hasMStar ? new double[nMc] : null;
+        double[] mcAKm = hasMStar ? new double[nMc] : null;
+        double[] mcAr = (hasRStar && hasMStar) ? new double[nMc] : null;
+        double[] mcTeq = (hasRStar && hasMStar && hasTeff) ? new double[nMc] : null;
+
+        for (int i = 0; i < nMc; i++) {
+            double kSample = drawPositiveTruncatedSplitNormal(rng, kVal, kSigma, kSigma, 1e-5);
+            double pSample = drawPositiveTruncatedSplitNormal(rng, pDays, pSigmaDays, pSigmaDays, 1e-5);
+            mcK[i] = kSample;
+
+            double rStarSample = Double.NaN;
+            if (hasRStar) {
+                rStarSample = drawPositiveTruncatedSplitNormal(rng,
+                        star.radiusSolar().value(),
+                        star.radiusSolar().upperUncertainty(),
+                        star.radiusSolar().lowerUncertainty(),
+                        0.01);
+                mcRpEarth[i] = kSample * rStarSample * SOLAR_TO_EARTH_RADII;
+                mcRpJup[i] = kSample * rStarSample * SOLAR_TO_JUPITER_RADII;
+                mcRpKm[i] = kSample * rStarSample * SOLAR_RADIUS_KM;
+            }
+
+            double aAuSample = Double.NaN;
+            if (hasMStar) {
+                double mStarSample = drawPositiveTruncatedSplitNormal(rng,
+                        star.massSolar().value(),
+                        star.massSolar().upperUncertainty(),
+                        star.massSolar().lowerUncertainty(),
+                        0.01);
+                aAuSample = computeSemiMajorAxisAu(pSample, mStarSample);
+                mcAAu[i] = aAuSample;
+                mcAKm[i] = aAuSample * AU_KM;
+                if (hasRStar) {
+                    mcAr[i] = (aAuSample * AU_TO_SOLAR_RADII) / rStarSample;
+                }
+            }
+
+            if (hasRStar && hasMStar && hasTeff) {
+                double teffSample = drawPositiveTruncatedSplitNormal(rng,
+                        star.effectiveTempKelvin().value(),
+                        star.effectiveTempKelvin().upperUncertainty(),
+                        star.effectiveTempKelvin().lowerUncertainty(),
+                        500.0);
+                mcTeq[i] = computeEquilibriumTempK(teffSample, rStarSample, aAuSample,
+                        assumptions.bondAlbedo(), assumptions.heatRedistributionFactor());
+            }
+        }
+
+        MeasuredParameter kMc = percentilesToParameter(mcK, "dimensionless (Rp/R*)", "Physical Model Monte Carlo (16th/50th/84th pct)");
+        MeasuredParameter rpEarthMc = hasRStar
+                ? percentilesToParameter(mcRpEarth, "R_earth", "Physical Model Monte Carlo (16th/50th/84th pct)")
+                : MeasuredParameter.unavailable("R_earth");
+        MeasuredParameter rpJupMc = hasRStar
+                ? percentilesToParameter(mcRpJup, "R_jup", "Physical Model Monte Carlo (16th/50th/84th pct)")
+                : MeasuredParameter.unavailable("R_jup");
+        MeasuredParameter rpKmMc = hasRStar
+                ? percentilesToParameter(mcRpKm, "km", "Physical Model Monte Carlo (16th/50th/84th pct)")
+                : MeasuredParameter.unavailable("km");
+        MeasuredParameter aAuMc = hasMStar
+                ? percentilesToParameter(mcAAu, "AU", "Physical Model Monte Carlo (16th/50th/84th pct)")
+                : MeasuredParameter.unavailable("AU");
+        MeasuredParameter aKmMc = hasMStar
+                ? percentilesToParameter(mcAKm, "km", "Physical Model Monte Carlo (16th/50th/84th pct)")
+                : MeasuredParameter.unavailable("km");
+        MeasuredParameter arMc = (hasRStar && hasMStar)
+                ? percentilesToParameter(mcAr, "R_* (a/R*)", "Physical Model Monte Carlo (16th/50th/84th pct)")
+                : physicalFit.fittedScaledSemiMajorAxisAr();
+        MeasuredParameter tEqMc = (hasRStar && hasMStar && hasTeff)
+                ? percentilesToParameter(mcTeq, "K", "Physical Model Monte Carlo (16th/50th/84th pct)")
+                : MeasuredParameter.unavailable("K");
+
+        return new PlanetaryCharacterizationResult(
+                targetId,
+                star,
+                assumptions,
+                physicalFit.fittedPeriodDays(),
+                physicalFit.fittedEpochBjd(),
+                physicalFit.derivedTotalDurationT14Hours(),
+                physicalFit.derivedModelPeakDepthPpm(),
+                kAnalytic,
+                kMc,
+                rpEarthAnalytic,
+                rpEarthMc,
+                rpJupMc,
+                rpKmMc,
+                aAuAnalytic,
+                aAuMc,
+                aKmMc,
+                arMc,
+                tEqAnalytic,
+                tEqMc,
+                physicalFit.derivedTotalDurationT14Hours(),
+                physicalFit.fittedImpactParameterB(),
+                physicalFit.derivedOrbitalInclinationDeg(),
+                catalogRef,
+                warnings,
+                limitations
+        );
+    }
+
+    /**
      * Characterizes a BLS transit candidate using host-star parameters and default model assumptions.
      */
     public PlanetaryCharacterizationResult characterize(

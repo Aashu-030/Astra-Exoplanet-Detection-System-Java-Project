@@ -42,6 +42,7 @@ ASTRA is engineered as a clean, multi-module Maven system. The modules are stric
   - `org.astra.core.preprocessing`: Transit-preserving preprocessing (`LightCurvePreprocessor`, `RobustStatistics`, `ObservationSegment`, `PreprocessingConfig`, `PreprocessedLightCurve`, `PreprocessedLightCurveExporter`).
   - `org.astra.core.bls`: Weighted Box-Least-Squares periodic transit search (`BoxLeastSquaresAnalyzer`, `BlsConfig`, `BlsPeriodogram`, `BlsCandidate`, `PhaseFolder`, `BlsResultExporter`).
   - `org.astra.core.characterization`: Research-grade planetary physical characterization & uncertainty propagation (`PlanetaryCharacterizationEngine`, `PlanetaryCharacterizationResult`, `StellarParameters`, `CatalogPlanetReference`, `CharacterizationAssumptions`, `MeasuredParameter`, `CharacterizationResultExporter`).
+  - `org.astra.core.transit`: Limb-darkened physical transit light-curve modeling, finite-exposure telescope integration, and multi-start Gauss-Newton optimization (`LimbDarkenedTransitModel`, `TransitModelParameters`, `ExposureIntegrationConfig`, `PhysicalTransitFitter`, `TransitFitConfig`, `TransitFitResult`).
   - `org.astra.core.security`: Defensive file and numerical bounds validators (`SecurePathValidator`, `NumericalBoundsValidator`).
 - **Dependencies**: SLF4J, JUnit 5. Zero GUI or network dependencies.
 
@@ -50,16 +51,16 @@ ASTRA is engineered as a clean, multi-module Maven system. The modules are stric
 - **Key Concepts**:
   - Reading Kepler and TESS Target Pixel Files (TPF) and Light Curve Files (LCF) via `nom-tam-fits` (`FitsLightCurveReader`, `CsvLightCurveReader`).
   - MAST API (`MastArchiveClient`) and hardened NASA Exoplanet Archive TAP integration (`NasaExoplanetTapClient`) with J2000 coordinate matching and anti-misidentification conflict verification.
-  - Extraction of quality flags, Barycentric Julian Date timestamps, and Pre-search Data Conditioning (PDC-SAP) flux.
+  - Extraction of quality flags, Barycentric Julian Date timestamps, active exposure duration (`INT_TIME * NUM_FRM`), cadence spacing (`TIMEDEL`), aperture crowding (`CROWDSAP`), and Pre-search Data Conditioning (PDC-SAP) flux.
 - **Dependencies**: `astra-core`, `nom-tam-fits`, SLF4J.
 
 ### 3. `astra-validation`
-- **Responsibilities**: Algorithmic correctness verification and sensitivity benchmarking.
+- **Responsibilities**: Algorithmic correctness verification, independent reference benchmarking, and false-positive candidate vetting.
 - **Key Concepts**:
-  - Synthetic transit light-curve generation using analytical Mandel-Agol (2002) transit models with limb darkening.
-  - Injection-recovery pipelines: injecting artificial planetary transits into real stellar noise baselines and determining recovery completeness ($S/N$, period accuracy).
-  - Benchmark performance metrics against published exoplanetary parameters.
-- **Dependencies**: `astra-core`, SLF4J, JUnit 5.
+  - `org.astra.validation.vetting`: False-positive vetting & evidence-based candidate assessment (`TransitVettingEngine`, `TransitVettingReport`, `TransitVettingExporter`).
+  - Independent Python/Astropy and NumPy Simpson reference bridges (`astropy_bls_reference.py`, `mandel_agol_reference.py`).
+  - Injection-recovery pipelines: injecting artificial planetary transits and eclipsing-binary false positives into stellar noise baselines.
+- **Dependencies**: `astra-core`, `astra-astronomy`, SLF4J, JUnit 5.
 
 ### 4. `astra-storage`
 - **Responsibilities**: Relational persistence of analysis metadata, candidate signals, and audit trails.

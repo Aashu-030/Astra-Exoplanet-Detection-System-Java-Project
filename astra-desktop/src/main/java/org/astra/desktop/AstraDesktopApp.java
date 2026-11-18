@@ -21,6 +21,8 @@ import org.astra.core.bls.*;
 import org.astra.core.characterization.*;
 import org.astra.core.model.LightCurve;
 import org.astra.core.preprocessing.*;
+import org.astra.core.transit.*;
+import org.astra.validation.vetting.*;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -37,14 +39,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class AstraDesktopApp extends Application {
 
-    public static final String TITLE = "ASTRA — Astronomical Signal & Transit Research Analyzer (Phase 4A Planetary Characterization Workbench)";
+    public static final String TITLE = "ASTRA — Astronomical Signal & Transit Research Analyzer (Phase 4B Transit Modeling & Vetting Workbench)";
 
     private AstronomicalDataSet currentDataset;
     private PreprocessedLightCurve currentResult;
     private BlsPeriodogram currentPeriodogram;
     private PlanetaryCharacterizationResult currentCharacterization;
+    private PlanetaryCharacterizationResult currentPhysicalCharacterization;
+    private TransitFitResult currentPhysicalFit;
+    private TransitVettingReport currentVettingReport;
     private final NasaExoplanetTapClient tapClient = new NasaExoplanetTapClient();
     private final AtomicBoolean blsCancelFlag = new AtomicBoolean(false);
+    private final AtomicBoolean fitCancelFlag = new AtomicBoolean(false);
 
     // Preprocessing Charts
     private NumberAxis rawXAxis, rawYAxis;
@@ -62,6 +68,9 @@ public class AstraDesktopApp extends Application {
 
     private NumberAxis phaseXAxis, phaseYAxis;
     private LineChart<Number, Number> phaseFoldedChart;
+
+    private NumberAxis residualXAxis, residualYAxis;
+    private LineChart<Number, Number> residualChart;
 
     // Preprocessing Controls
     private TextField upperSigmaField;
@@ -84,15 +93,21 @@ public class AstraDesktopApp extends Application {
     private ComboBox<String> candidateSelector;
     private ComboBox<String> transitEventSelector;
 
-    // Planetary Characterization Controls (Phase 4A)
+    // Planetary Characterization & Physical Transit Modeling Controls (Phase 4A & 4B)
     private TextField bondAlbedoField;
     private ComboBox<String> heatRedistributionSelector;
     private CheckBox preferIndividualCatalogCheck;
+    private TextField limbDarkeningU1Field;
+    private TextField limbDarkeningU2Field;
+    private TextField supersampleNodesField;
+    private ComboBox<String> limbDarkeningModeSelector;
+    private ProgressBar fitProgressBar;
 
     // Text Reports
     private TextArea reportArea;
     private TextArea blsDiagnosticsArea;
     private TextArea characterizationReportArea;
+    private TextArea vettingReportArea;
     private Label statusBanner;
     private TabPane centerTabs;
 
@@ -135,21 +150,25 @@ public class AstraDesktopApp extends Application {
         if (verifyMode) {
             new Thread(() -> {
                 try {
-                    Thread.sleep(7000);
+                    Thread.sleep(10500);
                     Platform.runLater(() -> {
                         scaleTimeRange(0.5);
                         shiftTimeRange(0.1);
                         resetFullTimeRange();
                         BlsCandidate top = (currentPeriodogram != null) ? currentPeriodogram.getTopCandidate() : null;
-                        PlanetaryCharacterizationResult ch = currentCharacterization;
+                        PlanetaryCharacterizationResult ch = currentPhysicalCharacterization != null
+                                ? currentPhysicalCharacterization : currentCharacterization;
+                        TransitVettingReport vet = currentVettingReport;
                         System.out.println("JAVAFX_WORKBENCH_VERIFIED: rawSeries=" + rawChart.getData().size()
                                 + ", normSeries=" + normChart.getData().size()
                                 + ", detSeries=" + detChart.getData().size()
                                 + ", blsSeries=" + blsPeriodogramChart.getData().size()
                                 + ", phaseSeries=" + phaseFoldedChart.getData().size()
+                                + ", residualSeries=" + residualChart.getData().size()
                                 + ", topCandidatePeriod=" + (top != null ? String.format(Locale.US, "%.6f", top.periodDays()) : "NONE")
                                 + ", topCandidateSde=" + (top != null ? String.format(Locale.US, "%.2f", top.sde()) : "0.0")
-                                + ", characterizedPlanetRadiusEarth=" + (ch != null ? String.format(Locale.US, "%.3f", ch.planetRadiusEarthMonteCarlo().value()) : "NONE"));
+                                + ", characterizedPlanetRadiusEarth=" + (ch != null ? String.format(Locale.US, "%.3f", ch.planetRadiusEarthAnalytical().value()) : "NONE")
+                                + ", vettingCategory=" + (vet != null ? vet.assessmentCategory().name() : "NONE"));
                         primaryStage.close();
                         Platform.exit();
                     });
@@ -238,13 +257,26 @@ public class AstraDesktopApp extends Application {
             if (f != null) exportCharacterizationJsonAsync(f.toPath());
         });
 
+        Button exportVetJsonBtn = new Button("Export Phase 4B Vetting JSON");
+        exportVetJsonBtn.setStyle("-fx-background-color: #e11d48; -fx-text-fill: white; -fx-font-weight: bold;");
+        exportVetJsonBtn.setOnAction(e -> {
+            if (currentPhysicalFit == null || currentVettingReport == null) {
+                statusBanner.setText("Run Physical Transit Fit & Vetting first before exporting.");
+                return;
+            }
+            FileChooser chooser = new FileChooser();
+            chooser.setInitialFileName("astra_phase4b_vetting.json");
+            File f = chooser.showSaveDialog(stage);
+            if (f != null) exportVettingJsonAsync(f.toPath());
+        });
+
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         Label runtimeInfo = new Label("Java " + System.getProperty("java.version") + " | Peak-Preserving Display");
         runtimeInfo.setStyle("-fx-text-fill: #94a3b8; -fx-font-size: 11px;");
 
-        bar.getChildren().addAll(title, loadFitsBtn, loadCsvBtn, exportPreprocessedBtn, exportBlsJsonBtn, exportPgramCsvBtn, exportCharJsonBtn, spacer, runtimeInfo);
+        bar.getChildren().addAll(title, loadFitsBtn, loadCsvBtn, exportPreprocessedBtn, exportBlsJsonBtn, exportPgramCsvBtn, exportCharJsonBtn, exportVetJsonBtn, spacer, runtimeInfo);
         return bar;
     }
 
@@ -326,8 +358,8 @@ public class AstraDesktopApp extends Application {
         transitEventSelector.setPromptText("Jump to Predicted Transit Window...");
         transitEventSelector.setOnAction(e -> jumpToSelectedTransitWindow());
 
-        // Section 3: Planetary Characterization Engine (Phase 4A)
-        Label charTitle = new Label("3. Planetary Characterization (Phase 4A)");
+        // Section 3: Planetary Characterization & Physical Transit Modeling (Phase 4A & 4B)
+        Label charTitle = new Label("3. Physical Transit Fit & Vetting (4A/4B)");
         charTitle.setStyle("-fx-text-fill: #fbbf24; -fx-font-size: 13px; -fx-font-weight: bold;");
 
         bondAlbedoField = new TextField("0.00");
@@ -340,14 +372,35 @@ public class AstraDesktopApp extends Application {
         );
         heatRedistributionSelector.getSelectionModel().select(0);
 
+        limbDarkeningU1Field = new TextField("0.40");
+        limbDarkeningU2Field = new TextField("0.26");
+        supersampleNodesField = new TextField("11");
+
+        limbDarkeningModeSelector = new ComboBox<>();
+        limbDarkeningModeSelector.setMaxWidth(Double.MAX_VALUE);
+        limbDarkeningModeSelector.getItems().addAll(
+                "Constrained Gaussian Prior (sigma=0.08)",
+                "Fixed to Stellar Prior (u1, u2)",
+                "Free Kipping-Bounded Fit"
+        );
+        limbDarkeningModeSelector.getSelectionModel().select(0);
+
         preferIndividualCatalogCheck = new CheckBox("Prefer Published Solution (ps default_flag=1)");
         preferIndividualCatalogCheck.setSelected(true);
         preferIndividualCatalogCheck.setStyle("-fx-text-fill: #cbd5e1; -fx-font-size: 11px;");
 
-        Button runCharBtn = new Button("Characterize Selected Candidate");
-        runCharBtn.setMaxWidth(Double.MAX_VALUE);
+        HBox fitBtnRow = new HBox(6);
+        Button runCharBtn = new Button("Fit Physical Model & Vet");
         runCharBtn.setStyle("-fx-background-color: #d97706; -fx-text-fill: white; -fx-font-weight: bold;");
         runCharBtn.setOnAction(e -> runPlanetaryCharacterizationAsync());
+
+        Button cancelFitBtn = new Button("Cancel Fit");
+        cancelFitBtn.setStyle("-fx-background-color: #ef4444; -fx-text-fill: white;");
+        cancelFitBtn.setOnAction(e -> fitCancelFlag.set(true));
+        fitBtnRow.getChildren().addAll(runCharBtn, cancelFitBtn);
+
+        fitProgressBar = new ProgressBar(0.0);
+        fitProgressBar.setMaxWidth(Double.MAX_VALUE);
 
         // Section 4: Time Navigation
         Label navTitle = new Label("4. Time-Range Zoom & Pan (BJD)");
@@ -390,10 +443,12 @@ public class AstraDesktopApp extends Application {
                 labeledControl("Inspect Individual Transit Event:", transitEventSelector),
                 new Separator(),
                 charTitle,
-                labeledControl("Assumed Bond Albedo A_B [0.0, 1.0):", bondAlbedoField),
+                labeledControl("Limb Darkening [u1, u2] & Mode:", new VBox(3, new HBox(4, limbDarkeningU1Field, limbDarkeningU2Field), limbDarkeningModeSelector)),
+                labeledControl("Exposure Supersample Nodes & Albedo:", new HBox(4, supersampleNodesField, bondAlbedoField)),
                 labeledControl("Assumed Heat Redistribution f:", heatRedistributionSelector),
                 preferIndividualCatalogCheck,
-                runCharBtn,
+                fitBtnRow,
+                fitProgressBar,
                 new Separator(),
                 navTitle,
                 labeledControl("BJD Range [Min, Max]:", new HBox(4, minBjdField, maxBjdField)),
@@ -445,14 +500,29 @@ public class AstraDesktopApp extends Application {
         blsSdeAxis.setForceZeroInRange(false);
         blsPeriodogramChart = createStyledChart("Box Least Squares (BLS) Periodogram Spectrum", blsPeriodAxis, blsSdeAxis);
 
-        // Phase-Folded Light Curve + Box Model Chart
+        // Phase-Folded Light Curve + Box Model + Physical Limb-Darkened Model Chart
         phaseXAxis = new NumberAxis();
         phaseXAxis.setLabel("Orbital Phase Time from Mid-Transit T0 (hours)");
         phaseXAxis.setForceZeroInRange(false);
         phaseYAxis = new NumberAxis();
         phaseYAxis.setLabel("Detrended Relative Flux");
         phaseYAxis.setForceZeroInRange(false);
-        phaseFoldedChart = createStyledChart("Phase-Folded Light Curve & Best-Fit Box Transit Model", phaseXAxis, phaseYAxis);
+        phaseFoldedChart = createStyledChart("Phase-Folded Light Curve: BLS Box Model vs Limb-Darkened Physical Model", phaseXAxis, phaseYAxis);
+
+        // Physical Model Residual Chart (Phase 4B)
+        residualXAxis = new NumberAxis();
+        residualXAxis.setLabel("Orbital Phase Time from Mid-Transit T0 (hours)");
+        residualXAxis.setForceZeroInRange(false);
+        residualYAxis = new NumberAxis();
+        residualYAxis.setLabel("Observed - Physical Model Residual (ppm)");
+        residualYAxis.setForceZeroInRange(false);
+        residualChart = createStyledChart("Phase-Folded Physical Transit Model Residuals (ppm)", residualXAxis, residualYAxis);
+
+        // SplitPane combining Phase-Folded Overlay (top) and Residual Chart (bottom)
+        javafx.scene.control.SplitPane phaseAndResidualSplit = new javafx.scene.control.SplitPane(phaseFoldedChart, residualChart);
+        phaseAndResidualSplit.setOrientation(javafx.geometry.Orientation.VERTICAL);
+        phaseAndResidualSplit.setDividerPositions(0.68);
+        phaseAndResidualSplit.setStyle("-fx-background-color: #0f172a;");
 
         // Reports
         reportArea = new TextArea();
@@ -467,16 +537,21 @@ public class AstraDesktopApp extends Application {
         characterizationReportArea.setEditable(false);
         characterizationReportArea.setStyle("-fx-control-inner-background: #0f172a; -fx-text-fill: #fbbf24; -fx-font-family: Consolas; -fx-font-size: 12px;");
 
-        Tab tabBlsPgram = new Tab("1. BLS Periodogram", blsPeriodogramChart);
-        Tab tabPhaseFold = new Tab("2. Phase-Folded Transit & Model", phaseFoldedChart);
-        Tab tabBlsReport = new Tab("3. BLS Candidates & Transit Events", blsDiagnosticsArea);
-        Tab tabCharReport = new Tab("4. Planetary Characterization (Phase 4A)", characterizationReportArea);
-        Tab tabNorm = new Tab("5. Normalized + Trend", normChart);
-        Tab tabDet = new Tab("6. Detrended Light Curve", detChart);
-        Tab tabRaw = new Tab("7. Raw Flux", rawChart);
-        Tab tabPrepReport = new Tab("8. Preprocessing Report", reportArea);
+        vettingReportArea = new TextArea();
+        vettingReportArea.setEditable(false);
+        vettingReportArea.setStyle("-fx-control-inner-background: #0f172a; -fx-text-fill: #34d399; -fx-font-family: Consolas; -fx-font-size: 12px;");
 
-        tabs.getTabs().addAll(tabBlsPgram, tabPhaseFold, tabBlsReport, tabCharReport, tabNorm, tabDet, tabRaw, tabPrepReport);
+        Tab tabBlsPgram = new Tab("1. BLS Periodogram", blsPeriodogramChart);
+        Tab tabPhaseFold = new Tab("2. Phase-Folded Models & Residuals", phaseAndResidualSplit);
+        Tab tabVetting = new Tab("3. Transit Modeling & Vetting (4B)", vettingReportArea);
+        Tab tabCharReport = new Tab("4. Planetary Characterization (4A/4B)", characterizationReportArea);
+        Tab tabBlsReport = new Tab("5. BLS Candidates & Events", blsDiagnosticsArea);
+        Tab tabNorm = new Tab("6. Normalized + Trend", normChart);
+        Tab tabDet = new Tab("7. Detrended Light Curve", detChart);
+        Tab tabRaw = new Tab("8. Raw Flux", rawChart);
+        Tab tabPrepReport = new Tab("9. Preprocessing Report", reportArea);
+
+        tabs.getTabs().addAll(tabBlsPgram, tabPhaseFold, tabVetting, tabCharReport, tabBlsReport, tabNorm, tabDet, tabRaw, tabPrepReport);
         return tabs;
     }
 
@@ -835,7 +910,7 @@ public class AstraDesktopApp extends Application {
             int endIdx = sel.indexOf(" (", atIdx);
             double midBjd = Double.parseDouble(sel.substring(atIdx, endIdx).trim());
             setXAxisBounds(midBjd - 0.35, midBjd + 0.35);
-            centerTabs.getSelectionModel().select(5); // Switch to Detrended Light Curve tab zoomed on transit
+            centerTabs.getSelectionModel().select(6); // Switch to Detrended Light Curve tab zoomed on transit
         } catch (Exception ignored) {
         }
     }
@@ -934,7 +1009,7 @@ public class AstraDesktopApp extends Application {
 
     private void runPlanetaryCharacterizationAsync() {
         if (currentDataset == null || currentPeriodogram == null || currentPeriodogram.getCandidates().isEmpty()) {
-            statusBanner.setText("Run BLS Transit Search first before characterizing a candidate.");
+            statusBanner.setText("Run BLS Transit Search first before fitting and characterizing a candidate.");
             return;
         }
         int idx = Math.max(0, candidateSelector.getSelectionModel().getSelectedIndex());
@@ -944,9 +1019,20 @@ public class AstraDesktopApp extends Application {
         final double albedo;
         final double heatFactor;
         final String heatRegime;
+        final double u1Prior;
+        final double u2Prior;
+        final int supersampleNodes;
+        final TransitFitConfig.LimbDarkeningFitMode ldMode;
         final boolean preferIndividual = preferIndividualCatalogCheck.isSelected();
         try {
             albedo = Double.parseDouble(bondAlbedoField.getText().trim());
+            u1Prior = Double.parseDouble(limbDarkeningU1Field.getText().trim());
+            u2Prior = Double.parseDouble(limbDarkeningU2Field.getText().trim());
+            supersampleNodes = Integer.parseInt(supersampleNodesField.getText().trim());
+            int ldIdx = limbDarkeningModeSelector.getSelectionModel().getSelectedIndex();
+            ldMode = (ldIdx == 1) ? TransitFitConfig.LimbDarkeningFitMode.FIXED_STELLAR_PRIOR
+                    : (ldIdx == 2) ? TransitFitConfig.LimbDarkeningFitMode.FREE_KIPPING_BOUNDED
+                    : TransitFitConfig.LimbDarkeningFitMode.CONSTRAINED_GAUSSIAN_PRIOR;
             int hIdx = heatRedistributionSelector.getSelectionModel().getSelectedIndex();
             if (hIdx == 1) {
                 heatFactor = CharacterizationAssumptions.REDISTRIBUTION_DAYSIDE_UNIFORM;
@@ -959,11 +1045,15 @@ public class AstraDesktopApp extends Application {
                 heatRegime = "Uniform Global 4pi Redistribution (f = 1/4 = 0.25)";
             }
         } catch (Exception ex) {
-            statusBanner.setText("Invalid Bond Albedo parameter: " + ex.getMessage());
+            statusBanner.setText("Invalid physical model parameter: " + ex.getMessage());
             return;
         }
 
-        statusBanner.setText("Querying NASA Exoplanet Archive TAP & propagating planetary uncertainties (20,000 MC samples)...");
+        fitCancelFlag.set(false);
+        fitProgressBar.setProgress(0.0);
+        statusBanner.setText("Querying NASA TAP, fitting limb-darkened physical transit model & running false-positive vetting...");
+        LightCurve detLc = currentResult.getDetrendedLightCurve();
+
         new Thread(() -> {
             try {
                 StellarParameters star;
@@ -980,20 +1070,186 @@ public class AstraDesktopApp extends Application {
 
                 CharacterizationAssumptions assumptions = new CharacterizationAssumptions(
                         albedo, heatFactor, heatRegime, true, 20_000, 20260401L);
-                PlanetaryCharacterizationResult res = new PlanetaryCharacterizationEngine().characterize(
+                PlanetaryCharacterizationEngine charEngine = new PlanetaryCharacterizationEngine();
+                PlanetaryCharacterizationResult boxRes = charEngine.characterize(
                         meta.targetId(), cand, star, assumptions, matchedPlanet);
 
+                double arPrior = boxRes.scaledSemiMajorAxisArMonteCarlo().isAvailable()
+                        ? boxRes.scaledSemiMajorAxisArMonteCarlo().value() : Double.NaN;
+                double arSig = boxRes.scaledSemiMajorAxisArMonteCarlo().isAvailable()
+                        ? Math.max(0.15, boxRes.scaledSemiMajorAxisArMonteCarlo().symmetricSigma()) : Double.NaN;
+
+                ExposureIntegrationConfig expCfg = new ExposureIntegrationConfig(
+                        meta.exposureDurationSeconds(), supersampleNodes, true, 0.5);
+                TransitFitConfig fitCfg = new TransitFitConfig(
+                        expCfg, ldMode, u1Prior, u2Prior, 0.08, arPrior, arSig,
+                        meta.estimatedThirdLightDilution(), true, 800, 1e-6, 3.5);
+
+                TransitFitResult fitRes = new PhysicalTransitFitter().fit(
+                        detLc, cand, fitCfg,
+                        prog -> Platform.runLater(() -> fitProgressBar.setProgress(prog)),
+                        fitCancelFlag);
+
+                if (fitCancelFlag.get()) {
+                    Platform.runLater(() -> statusBanner.setText("Physical transit fit cancelled by user."));
+                    return;
+                }
+
+                PlanetaryCharacterizationResult physRes = charEngine.characterizeFromPhysicalFit(
+                        meta.targetId(), fitRes, star, assumptions, matchedPlanet);
+                TransitVettingReport vetRes = new TransitVettingEngine().vetCandidate(
+                        detLc, meta, cand, fitRes, physRes);
+
                 Platform.runLater(() -> {
-                    currentCharacterization = res;
-                    populateCharacterizationReport(res, cand);
+                    currentCharacterization = boxRes;
+                    currentPhysicalCharacterization = physRes;
+                    currentPhysicalFit = fitRes;
+                    currentVettingReport = vetRes;
+                    overlayPhysicalModelAndResiduals(cand, fitRes);
+                    populateCharacterizationReport(boxRes, physRes, fitRes, cand);
+                    populateVettingReport(meta, fitRes, boxRes, physRes, vetRes);
                 });
             } catch (Exception ex) {
-                Platform.runLater(() -> statusBanner.setText("Planetary Characterization Error: " + ex.getMessage()));
+                Platform.runLater(() -> statusBanner.setText("Physical Modeling/Vetting Error: " + ex.getMessage()));
             }
         }, "astra-characterization-worker").start();
     }
 
-    private void populateCharacterizationReport(PlanetaryCharacterizationResult res, BlsCandidate cand) {
+    private void overlayPhysicalModelAndResiduals(BlsCandidate cand, TransitFitResult fit) {
+        // Keep existing Observed and BLS Box series, and add Physical Limb-Darkened Model curve
+        displayCandidatePhaseFoldAndEvents(cand);
+
+        double maxPhaseH = phaseXAxis.getUpperBound();
+        int nCurve = 240;
+        XYChart.Series<Number, Number> physCurve = new XYChart.Series<>();
+        physCurve.setName(String.format(Locale.US,
+                "Physical Limb-Darkened Model (Rp/R*=%.4f, b=%.2f, u1=%.2f, u2=%.2f)",
+                fit.bestFitParameters().radiusRatioRpOverRs(),
+                fit.bestFitParameters().impactParameter(),
+                fit.bestFitParameters().limbDarkeningU1(),
+                fit.bestFitParameters().limbDarkeningU2()));
+
+        double t0 = fit.bestFitParameters().transitEpochBjd();
+        for (int i = 0; i <= nCurve; i++) {
+            double phH = -maxPhaseH + (2.0 * maxPhaseH * i) / nCurve;
+            double tEval = t0 + (phH / 24.0);
+            double fEval = LimbDarkenedTransitModel.evaluateAtTime(tEval, fit.bestFitParameters(), fit.exposureConfig());
+            physCurve.getData().add(new XYChart.Data<>(phH, fEval));
+        }
+        phaseFoldedChart.getData().add(physCurve);
+
+        // Populate Residual Chart
+        double[] winPh = fit.windowPhaseHours();
+        double[] winRes = fit.windowResidualsPpm();
+        // Sort by phase for LineChart
+        Integer[] order = new Integer[winPh.length];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        java.util.Arrays.sort(order, java.util.Comparator.comparingDouble(i -> winPh[i]));
+
+        double[] sortedPh = new double[winPh.length];
+        double[] sortedRes = new double[winRes.length];
+        for (int i = 0; i < order.length; i++) {
+            sortedPh[i] = winPh[order[i]];
+            sortedRes[i] = winRes[order[i]];
+        }
+        double[][] downRes = PhaseFolder.downsamplePeakPreserving(sortedPh, sortedRes, 2000);
+
+        XYChart.Series<Number, Number> resSeries = new XYChart.Series<>();
+        resSeries.setName(String.format(Locale.US, "Physical Model Residuals (RMS = %.1f ppm, chi2_red = %.2f)",
+                fit.residualRmsPpm(), fit.reducedChiSquaredPhysicalModel()));
+        for (int i = 0; i < downRes[0].length; i++) {
+            resSeries.getData().add(new XYChart.Data<>(downRes[0][i], downRes[1][i]));
+        }
+
+        XYChart.Series<Number, Number> zeroLine = new XYChart.Series<>();
+        zeroLine.setName("Zero Residual Baseline");
+        zeroLine.getData().add(new XYChart.Data<>(-maxPhaseH, 0.0));
+        zeroLine.getData().add(new XYChart.Data<>(+maxPhaseH, 0.0));
+
+        residualXAxis.setAutoRanging(false);
+        residualXAxis.setLowerBound(-maxPhaseH);
+        residualXAxis.setUpperBound(+maxPhaseH);
+        residualXAxis.setTickUnit(phaseXAxis.getTickUnit());
+        residualChart.getData().setAll(resSeries, zeroLine);
+    }
+
+    private void populateVettingReport(
+            ObservationMetadata meta,
+            TransitFitResult fit,
+            PlanetaryCharacterizationResult boxRes,
+            PlanetaryCharacterizationResult physRes,
+            TransitVettingReport vet
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("=========================================================================================\n");
+        sb.append("  ASTRA PHASE 4B REALISTIC TRANSIT MODELING & FALSE-POSITIVE VETTING REPORT\n");
+        sb.append("=========================================================================================\n");
+        sb.append("Target Identifier      : ").append(fit.targetId()).append(" (Host: ")
+                .append(physRes.stellarParameters().matchedHostname()).append(")\n");
+        sb.append(String.format(Locale.US, "FITS Exposure & Cadence: Active exposure = %.2f s (%.2f min, %d supersample nodes) | Cadence spacing = %.2f s (%.2f min)\n",
+                meta.exposureDurationSeconds(), meta.exposureDurationMinutes(),
+                fit.exposureConfig().supersampleNodes(),
+                meta.medianCadenceSpacingSeconds(), meta.medianCadenceSpacingMinutes()));
+        sb.append(String.format(Locale.US, "Aperture Crowding      : CROWDSAP = %.4f (Estimated Third-Light Dilution L_3 = %.4f)\n\n",
+                vet.crowdingFractionCrowdsap(), vet.estimatedThirdLightDilution()));
+
+        sb.append("--- [1. EVIDENCE-BASED CANDIDATE CLASSIFICATION] ---\n");
+        sb.append("  Assessment Category  : [").append(vet.assessmentCategory().getDisplayName()).append("]\n");
+        sb.append("  Category Definition  : ").append(vet.assessmentCategory().getDefinition()).append("\n");
+        sb.append("  Assessment Summary   : ").append(vet.assessmentSummary()).append("\n\n");
+
+        sb.append("--- [2. LIMB-DARKENED PHYSICAL TRANSIT MODEL FIT] ---\n");
+        sb.append("  Fitted Period (P)    : ").append(fit.fittedPeriodDays().formatWithUncertainty("%.6f")).append("\n");
+        sb.append("  Fitted Epoch (T0)    : ").append(fit.fittedEpochBjd().formatWithUncertainty("%.6f")).append("\n");
+        sb.append("  Fitted Rp / R_*      : ").append(fit.fittedRadiusRatioRpOverRs().formatWithUncertainty("%.5f")).append("\n");
+        sb.append("  Fitted a / R_*       : ").append(fit.fittedScaledSemiMajorAxisAr().formatWithUncertainty("%.2f")).append("\n");
+        sb.append("  Fitted Impact (b)    : ").append(fit.fittedImpactParameterB().formatWithUncertainty("%.3f"))
+                .append(String.format(Locale.US, "  [corr(Rp/R*, b) = %+.3f, corr(a/R*, b) = %+.3f]\n",
+                        fit.correlationRpRsWithImpactB(), fit.correlationArWithImpactB()));
+        sb.append("  Derived Inclination i: ").append(fit.derivedOrbitalInclinationDeg().formatWithUncertainty("%.2f")).append("\n");
+        sb.append("  Chord Durations      : T14 = ").append(fit.derivedTotalDurationT14Hours().formatWithUncertainty("%.2f"))
+                .append("  |  T23 = ").append(fit.derivedFullDurationT23Hours().formatWithUncertainty("%.2f"))
+                .append(String.format(Locale.US, "  (T23/T14 = %.2f)\n", vet.durationRatioT23OverT14()));
+        sb.append("  Limb Darkening (u1,2): u1 = ").append(fit.limbDarkeningU1().formatWithUncertainty("%.3f"))
+                .append("  |  u2 = ").append(fit.limbDarkeningU2().formatWithUncertainty("%.3f")).append("\n");
+        sb.append(String.format(Locale.US, "  Fit Quality & BIC    : chi2_red = %.3f (dof=%d) | Delta-BIC vs Flat = %+.1f | Delta-BIC vs BLS Box = %+.1f\n",
+                fit.reducedChiSquaredPhysicalModel(), fit.degreesOfFreedom(), fit.deltaBicVsFlat(), fit.deltaBicVsBlsBox()));
+        sb.append(String.format(Locale.US, "  Residual Diagnostics : RMS = %.1f ppm | Lag-1 Autocorrelation = %+.3f | Converged = %b (%d evals, %d ms)\n\n",
+                fit.residualRmsPpm(), fit.residualLag1Autocorrelation(), fit.converged(), fit.totalObjectiveEvaluations(), fit.executionTimeMs()));
+
+        sb.append("--- [3. FALSE-POSITIVE VETTING DIAGNOSTICS] ---\n");
+        sb.append("  A. Odd-Even Depth    : Odd = ").append(vet.oddTransitDepthPpm().formatWithUncertainty("%.1f"))
+                .append(" (").append(vet.oddTransitCount()).append(" transits) vs Even = ")
+                .append(vet.evenTransitDepthPpm().formatWithUncertainty("%.1f"))
+                .append(" (").append(vet.evenTransitCount()).append(" transits)\n");
+        sb.append(String.format(Locale.US, "     Odd-Even Z-Score  : |Odd - Even| = %.1f ppm (%.2f sigma, Consistent = %b)\n",
+                vet.oddEvenDepthDifferencePpm(), vet.oddEvenSignificanceSigma(), vet.oddEvenConsistent()));
+        sb.append("  B. Secondary Eclipse : Phase 0.50 = ").append(vet.phase05SecondaryDepthPpm().formatWithUncertainty("%.1f"))
+                .append(String.format(Locale.US, " (SNR = %.2f) | Max Non-Primary Phase %.2f = %s (SNR = %.2f)\n",
+                        vet.phase05SecondarySnr(), vet.maxSecondaryPhase(),
+                        vet.maxSecondaryDepthPpm().formatWithUncertainty("%.1f"), vet.maxSecondarySnr()));
+        sb.append("     Interpretation    : ").append(vet.secondaryEclipseInterpretationNote()).append("\n");
+        sb.append("  C. Morphology        : ").append(vet.morphologyClassification()).append("\n");
+        sb.append(String.format(Locale.US, "  D. Event Consistency : %d observed transit windows (scatter = %.1f ppm, max single dominance = %.1f%%)\n",
+                vet.observedTransitEventsCount(), vet.transitToTransitDepthScatterPpm(), vet.maxSingleEventDepthDominanceRatio() * 100.0));
+        sb.append("  E. Centroid Status   : ").append(vet.centroidVettingStatus()).append("\n");
+        sb.append("  F. External Catalog  : ").append(vet.externalCatalogStatus()).append("\n\n");
+
+        sb.append("--- [4. SUPPORTING EVIDENCE & WARNING FLAGS] ---\n");
+        for (String ev : vet.supportingEvidence()) {
+            sb.append("  * ").append(ev).append("\n");
+        }
+        sb.append("  Warning Flags: ").append(vet.warningFlags()).append("\n");
+
+        vettingReportArea.setText(sb.toString());
+    }
+
+    private void populateCharacterizationReport(
+            PlanetaryCharacterizationResult res,
+            PlanetaryCharacterizationResult physRes,
+            TransitFitResult fitRes,
+            BlsCandidate cand
+    ) {
         StellarParameters star = res.stellarParameters();
         CharacterizationAssumptions a = res.assumptions();
 
@@ -1050,8 +1306,21 @@ public class AstraDesktopApp extends Application {
         sb.append("  Equilibrium Temp Teq (MC)       : ").append(res.equilibriumTempKelvinMonteCarlo().formatWithUncertainty("%.0f"))
                 .append("  [MODEL-DEPENDENT RADIATIVE ESTIMATE, NOT MEASURED SURFACE TEMP]\n");
         sb.append("  Central Chord Duration (b = 0)  : ").append(res.theoreticalCentralDurationHours().formatWithUncertainty("%.3f")).append("\n");
-        sb.append("  Impact Parameter (b)            : ").append(res.impactParameterStatus().provenanceReference()).append("\n");
-        sb.append("  Orbital Inclination (i)         : ").append(res.orbitalInclinationStatus().provenanceReference()).append("\n\n");
+        sb.append("  Impact Parameter (b, Box Model) : ").append(res.impactParameterStatus().provenanceReference()).append("\n");
+        sb.append("  Orbital Inclination (i, Box)    : ").append(res.orbitalInclinationStatus().provenanceReference()).append("\n\n");
+
+        if (physRes != null && fitRes != null) {
+            sb.append("--- [4B. LIMB-DARKENED PHYSICAL MODEL CHARACTERIZATION COMPARISON] ---\n");
+            sb.append("  1. BLS Box Model Planet Radius  : ").append(res.planetRadiusEarthAnalytical().formatWithUncertainty("%.3f")).append("\n");
+            sb.append("  2. Physical Model Planet Radius : ").append(physRes.planetRadiusEarthAnalytical().formatWithUncertainty("%.3f"))
+                    .append("  |  ").append(physRes.planetRadiusJupiterMonteCarlo().formatWithUncertainty("%.3f")).append("\n");
+            if (res.catalogReference() != null) {
+                sb.append("  3. Published Catalog Reference  : ").append(res.catalogReference().radiusEarth().formatWithUncertainty("%.3f"))
+                        .append("  |  ").append(res.catalogReference().radiusJupiter().formatWithUncertainty("%.3f")).append("\n");
+            }
+            sb.append("  Fitted Impact Parameter (b)     : ").append(fitRes.fittedImpactParameterB().formatWithUncertainty("%.3f")).append("\n");
+            sb.append("  Derived Orbital Inclination (i) : ").append(fitRes.derivedOrbitalInclinationDeg().formatWithUncertainty("%.2f")).append("\n\n");
+        }
 
         if (res.catalogReference() != null) {
             CatalogPlanetReference cat = res.catalogReference();
@@ -1080,7 +1349,8 @@ public class AstraDesktopApp extends Application {
     }
 
     private void exportCharacterizationJsonAsync(Path outPath) {
-        PlanetaryCharacterizationResult ch = currentCharacterization;
+        PlanetaryCharacterizationResult ch = currentPhysicalCharacterization != null
+                ? currentPhysicalCharacterization : currentCharacterization;
         if (ch == null) return;
         new Thread(() -> {
             try {
@@ -1090,6 +1360,22 @@ public class AstraDesktopApp extends Application {
                 Platform.runLater(() -> statusBanner.setText("Export Error: " + ex.getMessage()));
             }
         }, "astra-char-json-exporter").start();
+    }
+
+    private void exportVettingJsonAsync(Path outPath) {
+        TransitFitResult fit = currentPhysicalFit;
+        PlanetaryCharacterizationResult box = currentCharacterization;
+        PlanetaryCharacterizationResult phys = currentPhysicalCharacterization;
+        TransitVettingReport vet = currentVettingReport;
+        if (fit == null || vet == null) return;
+        new Thread(() -> {
+            try {
+                TransitVettingExporter.exportJson(fit, box, phys, vet, outPath);
+                Platform.runLater(() -> statusBanner.setText("Exported Phase 4B Vetting JSON: " + outPath.toAbsolutePath()));
+            } catch (Exception ex) {
+                Platform.runLater(() -> statusBanner.setText("Export Error: " + ex.getMessage()));
+            }
+        }, "astra-vetting-json-exporter").start();
     }
 
     public static void main(String[] args) {

@@ -1,6 +1,28 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C & Phase 4A Completed
+## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A & Phase 4B Completed
+
+### Phase 4B: Realistic Transit Modeling & False-Positive Vetting [COMPLETED]
+1. **Quadratic Limb-Darkened Transit Model & Finite-Exposure Integration (`astra-core`)**:
+   - Implemented `LimbDarkenedTransitModel`, `TransitModelParameters`, and `ExposureIntegrationConfig`.
+   - Implements Mandel & Agol (2002) quadratic stellar limb darkening ($I(r) = 1 - u_1(1-\mu) - u_2(1-\mu)^2$) with Kipping (2013) physical bounds, configurable third-light dilution ($L_3$), and finite-exposure boxcar integration (`INT_TIME * NUM_FRM = 1625.35 s` extracted from FITS headers, with adaptive 11/21-node convergence verification).
+   - Verified against an independent 4,001-node Python/NumPy Simpson reference (`astra-validation/scripts/mandel_agol_reference.py`): **$0.1514\text{ ppm}$** max instantaneous discrepancy, **$0.3017\text{ ppm}$** max finite-exposure discrepancy.
+2. **Multi-Start Physical Transit Fitting Engine (`PhysicalTransitFitter`)**:
+   - Seeds 5 impact-parameter regimes ($b \in \{0.10, 0.45, 0.72, 0.85, 0.90\}$) from BLS candidates, applies stellar-density and limb-darkening priors, and inverts the local Fisher information matrix ($J^T W J$) for uncertainties and correlations ($\rho(R_p/R_*, b)$, $\rho(a/R_*, b)$).
+   - Integrated with `PlanetaryCharacterizationEngine.characterizeFromPhysicalFit()`.
+   - **3-System Real Kepler Benchmark**:
+     - `Kepler-10 b`: $R_p = 1.412 \pm 0.021\,R_\oplus$, $\Delta\text{BIC}_{\text{box}} = +230.8$, $\chi^2_\nu = 1.387$.
+     - `HAT-P-7 b`: $R_p = 16.992 \pm 2.380\,R_\oplus$ ($1.519\,R_J$, within $0.39\%$ of catalog), $b = 0.532 \pm 0.030$, $i = 82.41^\circ \pm 0.45^\circ$, $\Delta\text{BIC}_{\text{box}} = +8,169.9$.
+     - `TrES-2 b`: $R_p = 15.434 \pm 0.983\,R_\oplus$ ($1.377\,R_J$, within $1.25\%$ of catalog $15.244\,R_\oplus$, reducing Phase 4A box discrepancy from $-13.1\%$ to $+1.25\%$), $b = 0.862 \pm 0.008$, $i = 83.52^\circ \pm 0.14^\circ$, $\Delta\text{BIC}_{\text{box}} = +14,073.4$.
+3. **False-Positive Vetting Engine (`TransitVettingEngine`)**:
+   - Evaluates template-weighted odd–even transit depth consistency ($Z_{\text{OE}}$), circular ($\phi=0.50$) and eccentric ($\phi \in [0.15, 0.85]$) secondary eclipse searches, grazing morphology ($T_{23}/T_{14}$), planetary radius ceiling ($R_p \le 2.20\,R_J$), individual event consistency, and residual autocorrelation.
+   - Correctly classifies `Kepler-10 b` & `HAT-P-7 b` as `PLANETARY_INTERPRETATION_PLAUSIBLE`, `TrES-2 b` as `ADDITIONAL_VERIFICATION_REQUIRED`, and $4/4$ controlled EB/noise negative controls in `TransitModelingAndVettingValidationTest`.
+4. **JavaFX Workbench, CLI & Documentation**:
+   - Extended `AstraDesktopApp` with Phase 4B physical model overlay, residual chart, limb-darkening/exposure controls, and **3. Transit Modeling & Vetting (4B)** tab + JSON export.
+   - Extended `AstraCli` with `model-and-vet` command and JSON/CSV export (`TransitVettingExporter`).
+   - Created `docs/TRANSIT_MODELING.md` and `docs/FALSE_POSITIVE_VETTING.md`.
+
+---
 
 ### Phase 4A: Research-Grade Exoplanet Physical Characterization [COMPLETED]
 1. **Hardened NASA Exoplanet Archive TAP Client (`NasaExoplanetTapClient`)**:

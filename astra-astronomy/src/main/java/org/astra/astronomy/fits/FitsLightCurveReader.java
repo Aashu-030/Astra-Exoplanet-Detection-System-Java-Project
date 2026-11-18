@@ -208,6 +208,47 @@ public class FitsLightCurveReader {
             String fluxUnit = tableHdu.getHeader().getStringValue("TUNIT" + (fluxCol + 1));
             if (fluxUnit == null) fluxUnit = "e-/s";
 
+            // Extract authentic exposure & cadence integration metadata from FITS headers
+            // Do NOT automatically equate timestamp spacing with exposure duration!
+            double intTimeSec = tableHeader.getDoubleValue("INT_TIME", primaryHeader.getDoubleValue("INT_TIME", Double.NaN));
+            double readTimeSec = tableHeader.getDoubleValue("READTIME", primaryHeader.getDoubleValue("READTIME", 0.0));
+            int numFrm = tableHeader.getIntValue("NUM_FRM", primaryHeader.getIntValue("NUM_FRM", -1));
+            double timedelDays = tableHeader.getDoubleValue("TIMEDEL", primaryHeader.getDoubleValue("TIMEDEL", Double.NaN));
+            double exposureDaysHeader = tableHeader.getDoubleValue("EXPOSURE", primaryHeader.getDoubleValue("EXPOSURE", Double.NaN));
+            String obsMode = primaryHeader.getStringValue("OBSMODE");
+            double crowdsap = tableHeader.getDoubleValue("CROWDSAP", primaryHeader.getDoubleValue("CROWDSAP", 1.0));
+
+            // Compute empirical median timestamp spacing
+            double medianDtSec = 0.0;
+            if (timeArr.length >= 2) {
+                double[] dts = new double[Math.min(500, timeArr.length - 1)];
+                for (int i = 0; i < dts.length; i++) {
+                    dts[i] = (timeArr[i + 1] - timeArr[i]) * 86_400.0;
+                }
+                java.util.Arrays.sort(dts);
+                medianDtSec = dts[dts.length / 2];
+            }
+
+            double frameSpanSec = Double.isFinite(timedelDays) && timedelDays > 0.0 ? (timedelDays * 86_400.0) : medianDtSec;
+            double activeExposureSec;
+            if (Double.isFinite(intTimeSec) && intTimeSec > 0.0 && numFrm > 0) {
+                // Kepler / TESS standard: NUM_FRM co-added integrations of INT_TIME seconds each (excluding readout deadtime)
+                activeExposureSec = intTimeSec * numFrm;
+                if (frameSpanSec <= 0.0 && readTimeSec >= 0.0) {
+                    frameSpanSec = (intTimeSec + readTimeSec) * numFrm;
+                }
+            } else if (Double.isFinite(timedelDays) && timedelDays > 0.0) {
+                activeExposureSec = timedelDays * 86_400.0;
+            } else if (Double.isFinite(exposureDaysHeader) && exposureDaysHeader > 0.0 && exposureDaysHeader < 0.2) {
+                activeExposureSec = exposureDaysHeader * 86_400.0;
+            } else {
+                // Fallback to mission standard only if headers lack INT_TIME/NUM_FRM/TIMEDEL
+                activeExposureSec = (mission == Mission.KEPLER) ? 1625.3468 : (mission == Mission.TESS ? 108.0 : medianDtSec);
+            }
+
+            String cadenceType = (obsMode != null && !obsMode.isBlank()) ? obsMode.trim().toUpperCase().replace(' ', '_')
+                    : (activeExposureSec > 600.0 ? "LONG_CADENCE" : (activeExposureSec > 0.0 ? "SHORT_CADENCE" : "GENERIC"));
+
             ObservationMetadata metadata = new ObservationMetadata(
                     targetId,
                     mission,
@@ -223,7 +264,11 @@ public class FitsLightCurveReader {
                     timeArr[0],
                     timeArr[timeArr.length - 1],
                     nRows,
-                    timeArr.length
+                    timeArr.length,
+                    activeExposureSec,
+                    frameSpanSec > 0.0 ? frameSpanSec : medianDtSec,
+                    cadenceType,
+                    Double.isFinite(crowdsap) && crowdsap > 0.0 && crowdsap <= 1.0 ? crowdsap : 1.0
             );
 
             log.info("Successfully ingested {} ({}): {} valid epochs ({} total frames) from {}",

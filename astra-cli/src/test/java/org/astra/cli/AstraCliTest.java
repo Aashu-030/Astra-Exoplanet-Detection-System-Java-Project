@@ -124,4 +124,29 @@ class AstraCliTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("Should execute model-and-vet on authentic TrES-2 b (KIC 11446443) Q0 FITS")
+    void testCliModelAndVetFits() throws Exception {
+        Path fitsPath = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011446443-2009131105131_llc.fits");
+        if (java.nio.file.Files.exists(fitsPath)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            PrintStream origOut = System.out;
+            try {
+                System.setOut(new PrintStream(out));
+                AstraCli.main(new String[]{
+                        "model-and-vet",
+                        fitsPath.toString(),
+                        "--supersample=11"
+                });
+                String output = out.toString();
+                assertTrue(output.contains("ASTRA Phase 4B Realistic Transit Modeling & False-Positive Vetting Report"));
+                assertTrue(output.contains("Host Star: TrES-2"));
+                assertTrue(output.contains("Additional Verification Required"));
+                assertTrue(output.contains("NOT_PERFORMED_NO_PIXEL_CENTROID_DATA"));
+            } finally {
+                System.setOut(origOut);
+            }
+        }
+    }
 }

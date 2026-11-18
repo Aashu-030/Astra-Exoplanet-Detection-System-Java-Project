@@ -120,3 +120,16 @@ Once a periodic transit signal $(P, T_0, T_{\text{dur}}, \delta \pm \sigma_\delt
    Every derived quantity is computed with both **Analytical First-Order Error Propagation** and **Deterministic Split-Normal Truncated Monte Carlo Sampling** ($20,000$ samples, reporting 16th/50th/84th percentiles).
 6. **Box-Model Degeneracies**:
    Impact parameter ($b$) and orbital inclination ($i$) are explicitly labeled `DEGENERATE_FROM_BOX_MODEL`, and transits with $T_{\text{dur}} < 0.78\,T_{\text{dur,central}}(b=0)$ are automatically flagged `GRAZING_OR_HIGH_IMPACT_DURATION`. See `docs/PLANETARY_CHARACTERIZATION.md` for complete derivations and 3-system empirical benchmarks.
+
+## 7. Realistic Limb-Darkened Transit Modeling & False-Positive Vetting (Phase 4B)
+
+To overcome box-model degeneracies and finite-exposure distortion on Kepler long-cadence observations ($\Delta t_{\text{exp}} = \text{INT\_TIME} \times \text{NUM\_FRM} = 1625.35\text{ s} \approx 27.09\text{ min}$ active integration per $29.42\text{ min}$ cadence), Phase 4B introduces:
+
+1. **Quadratic Limb-Darkened Occultation Model (`LimbDarkenedTransitModel`)**:
+   Implements the Mandel & Agol (2002) quadratic surface-brightness profile $I(r) = 1 - u_1(1 - \sqrt{1-r^2}) - u_2(1 - \sqrt{1-r^2})^2$ (subject to Kipping 2013 positivity/monotonicity bounds $u_1 + u_2 \le 1, u_1 \ge 0, u_1 + 2u_2 \ge 0$) via closed-form concentric integration ($z=0$) and 64-node clustered Gauss-Legendre radial annulus intersection quadrature ($0 < z < 1 + p$), verified against an independent 4,001-node Python/NumPy Simpson reference to **$0.15\text{ ppm}$**.
+2. **Finite-Exposure Boxcar Integration (`ExposureIntegrationConfig`)**:
+   Integrates the instantaneous transit curve over $[t_i - \Delta t_{\text{exp}}/2, t_i + \Delta t_{\text{exp}}/2]$ with adaptive 11-to-21-node convergence verification (verified to **$0.30\text{ ppm}$** against a 51-node temporal Simpson reference).
+3. **Multi-Start Physical Transit Fitter (`PhysicalTransitFitter`)**:
+   Optimizes $(P, T_0, R_p/R_*, a/R_*, b, F_0, u_1, u_2)$ across 5 impact-parameter starting points ($b \in \{0.10, 0.45, 0.72, 0.85, 0.90\}$) and inverts the local Gauss-Newton Fisher matrix ($J^T W J$) to extract parameter uncertainties and correlations $\rho(R_p/R_*, b)$ and $\rho(a/R_*, b)$. On grazing hot Jupiter `TrES-2 b` ($b = 0.854$), physical modeling reduces the Phase 4A radius discrepancy from **$-13.1\%$ ($13.25\,R_\oplus$) to $+1.25\%$ ($15.43\,R_\oplus$ vs. published $15.24\,R_\oplus$)** with $\Delta\text{BIC} = +14,073.4$.
+4. **False-Positive Vetting Engine (`TransitVettingEngine`)**:
+   Evaluates template-weighted odd–even transit depth consistency ($Z_{\text{OE}}$), circular ($\phi=0.50$) and eccentric ($\phi \in [0.15, 0.85]$) secondary eclipse searches calibrated against the planetary reflection/thermal budget, grazing morphology ($T_{23}/T_{14}$), hydrogen-degeneracy planetary radius ceiling ($R_p \le 2.20\,R_J$), individual event dominance, and lag-1 residual autocorrelation. See `docs/TRANSIT_MODELING.md` and `docs/FALSE_POSITIVE_VETTING.md`.

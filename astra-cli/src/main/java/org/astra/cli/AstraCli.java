@@ -9,6 +9,8 @@ import org.astra.core.bls.*;
 import org.astra.core.characterization.*;
 import org.astra.core.model.LightCurve;
 import org.astra.core.preprocessing.*;
+import org.astra.core.transit.*;
+import org.astra.validation.vetting.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -97,6 +99,16 @@ public class AstraCli {
             return;
         }
 
+        if ("model-and-vet".equalsIgnoreCase(args[0]) || "vet-fits".equalsIgnoreCase(args[0])) {
+            if (args.length < 2) {
+                System.err.println("Error: " + args[0] + " requires a FITS file path.");
+                System.err.println("Usage: astra-cli model-and-vet <path> [--rank=1] [--supersample=11] [--out-json=path.json] [--out-csv=path.csv]");
+                return;
+            }
+            executeModelAndVetFits(args);
+            return;
+        }
+
         System.err.println("Unknown command: " + args[0]);
         printHelp();
     }
@@ -108,6 +120,7 @@ public class AstraCli {
         System.out.println("  preprocess-fits <path> [outCsv] Run transit-preserving preprocessing on a FITS file");
         System.out.println("  detect-transits <path> [opts]   Run Box Least Squares (BLS) periodic transit search on FITS/CSV");
         System.out.println("  characterize-fits <path> [opts] Run BLS detection + NASA TAP stellar lookup + Planetary Characterization");
+        System.out.println("  model-and-vet <path> [opts]     Run Limb-Darkened Physical Transit Fit + False-Positive Vetting (Phase 4B)");
         System.out.println("  load-csv <path> [target]        Load and summarize a CSV light curve");
         System.out.println("  demo                            Run a baseline synthetic light-curve demonstration");
         System.out.println("  --version                       Print version information");
@@ -488,6 +501,139 @@ public class AstraCli {
         } catch (Exception ex) {
             log.error("Failed to characterize FITS candidate: {}", ex.getMessage(), ex);
             System.err.println("Planetary Characterization Error: " + ex.getMessage());
+        }
+    }
+
+    private static void executeModelAndVetFits(String[] args) {
+        try {
+            Path inputPath = Paths.get(args[1]);
+            int candidateRank = 1;
+            int supersampleNodes = 11;
+            String outJson = null;
+            String outCsv = null;
+
+            for (int i = 2; i < args.length; i++) {
+                String arg = args[i];
+                if (arg.startsWith("--rank=")) {
+                    candidateRank = Integer.parseInt(arg.substring("--rank=".length()));
+                } else if (arg.startsWith("--supersample=")) {
+                    supersampleNodes = Integer.parseInt(arg.substring("--supersample=".length()));
+                } else if (arg.startsWith("--out-json=")) {
+                    outJson = arg.substring("--out-json=".length());
+                } else if (arg.startsWith("--out-csv=")) {
+                    outCsv = arg.substring("--out-csv=".length());
+                }
+            }
+
+            AstronomicalDataSet dataset = new FitsLightCurveReader().read(inputPath);
+            ObservationMetadata meta = dataset.getMetadata();
+            PreprocessedLightCurve prep = new LightCurvePreprocessor().process(dataset.getLightCurve());
+            BlsPeriodogram pgram = new BoxLeastSquaresAnalyzer().analyze(
+                    prep.getDetrendedLightCurve(), BlsConfig.defaultShortPeriodSearch(), null, null);
+
+            List<BlsCandidate> cands = pgram.getCandidates();
+            if (cands.isEmpty()) {
+                System.err.println("No periodic transit candidates detected by BLS.");
+                return;
+            }
+            int idx = Math.max(0, Math.min(cands.size() - 1, candidateRank - 1));
+            BlsCandidate candidate = cands.get(idx);
+
+            NasaExoplanetTapClient tapClient = new NasaExoplanetTapClient();
+            NasaExoplanetTapClient.CatalogLookupResult lookup =
+                    tapClient.lookupByObservationMetadata(meta, true);
+            StellarParameters star = lookup.stellarParameters();
+            CatalogPlanetReference matchedPlanet =
+                    NasaExoplanetTapClient.matchPlanetByPeriod(lookup.systemPlanets(), candidate.periodDays());
+
+            PlanetaryCharacterizationEngine charEngine = new PlanetaryCharacterizationEngine();
+            CharacterizationAssumptions assumptions = CharacterizationAssumptions.standardZeroAlbedoFullRedistribution();
+            PlanetaryCharacterizationResult boxChar =
+                    charEngine.characterize(meta.targetId(), candidate, star, assumptions, matchedPlanet);
+
+            double teff = star.effectiveTempKelvin().isAvailable() ? star.effectiveTempKelvin().value() : 5772.0;
+            double[] ld = TransitModelParameters.estimateKeplerQuadraticLimbDarkening(teff);
+            double arPrior = boxChar.scaledSemiMajorAxisArMonteCarlo().isAvailable()
+                    ? boxChar.scaledSemiMajorAxisArMonteCarlo().value() : Double.NaN;
+            double arSig = boxChar.scaledSemiMajorAxisArMonteCarlo().isAvailable()
+                    ? Math.max(0.15, boxChar.scaledSemiMajorAxisArMonteCarlo().symmetricSigma()) : Double.NaN;
+
+            ExposureIntegrationConfig expCfg = new ExposureIntegrationConfig(
+                    meta.exposureDurationSeconds(), supersampleNodes, true, 0.5);
+            TransitFitConfig fitCfg = new TransitFitConfig(
+                    expCfg,
+                    TransitFitConfig.LimbDarkeningFitMode.CONSTRAINED_GAUSSIAN_PRIOR,
+                    ld[0], ld[1], 0.08, arPrior, arSig,
+                    meta.estimatedThirdLightDilution(),
+                    true, 800, 1e-6, 3.5);
+
+            TransitFitResult fit = new PhysicalTransitFitter().fit(
+                    prep.getDetrendedLightCurve(), candidate, fitCfg, null, null);
+            PlanetaryCharacterizationResult physChar =
+                    charEngine.characterizeFromPhysicalFit(meta.targetId(), fit, star, assumptions, matchedPlanet);
+            TransitVettingReport vetting = new TransitVettingEngine().vetCandidate(
+                    prep.getDetrendedLightCurve(), meta, candidate, fit, physChar);
+
+            System.out.println("\n=== ASTRA Phase 4B Realistic Transit Modeling & False-Positive Vetting Report ===");
+            System.out.println("Target FITS Identifier : " + meta.targetId() + " | Host Star: " + star.matchedHostname());
+            System.out.println("Exposure Metadata      : active=" + String.format(Locale.US, "%.2f s (%.2f min)", meta.exposureDurationSeconds(), meta.exposureDurationMinutes())
+                    + " | cadence=" + String.format(Locale.US, "%.2f s (%.2f min)", meta.medianCadenceSpacingSeconds(), meta.medianCadenceSpacingMinutes())
+                    + " | CROWDSAP=" + String.format(Locale.US, "%.4f", meta.crowdingFraction()));
+
+            System.out.println("\n--- [1. LIMB-DARKENED PHYSICAL TRANSIT FIT] ---");
+            System.out.println("  Orbital Period (P)   : " + fit.fittedPeriodDays().formatWithUncertainty("%.6f"));
+            System.out.println("  Mid-Transit Epoch T0 : " + fit.fittedEpochBjd().formatWithUncertainty("%.6f"));
+            System.out.println("  Radius Ratio Rp/R*   : " + fit.fittedRadiusRatioRpOverRs().formatWithUncertainty("%.5f"));
+            System.out.println("  Scaled Separation a/R*: " + fit.fittedScaledSemiMajorAxisAr().formatWithUncertainty("%.2f"));
+            System.out.println("  Impact Parameter (b) : " + fit.fittedImpactParameterB().formatWithUncertainty("%.3f")
+                    + " (corr with Rp/R* = " + String.format(Locale.US, "%+.3f", fit.correlationRpRsWithImpactB()) + ")");
+            System.out.println("  Orbital Inclination i: " + fit.derivedOrbitalInclinationDeg().formatWithUncertainty("%.2f"));
+            System.out.println("  Chord Durations      : T14 = " + fit.derivedTotalDurationT14Hours().formatWithUncertainty("%.2f")
+                    + " | T23 = " + fit.derivedFullDurationT23Hours().formatWithUncertainty("%.2f"));
+            System.out.println("  Limb Darkening (u1,u2): u1 = " + String.format(Locale.US, "%.3f", fit.limbDarkeningU1().value())
+                    + ", u2 = " + String.format(Locale.US, "%.3f", fit.limbDarkeningU2().value()));
+            System.out.println("  Fit Statistics       : chi2_red = " + String.format(Locale.US, "%.3f", fit.reducedChiSquaredPhysicalModel())
+                    + " | Delta-BIC vs Flat = " + String.format(Locale.US, "%+.1f", fit.deltaBicVsFlat())
+                    + " | Delta-BIC vs Box = " + String.format(Locale.US, "%+.1f", fit.deltaBicVsBlsBox())
+                    + " | Residual RMS = " + String.format(Locale.US, "%.1f ppm", fit.residualRmsPpm()));
+
+            System.out.println("\n--- [2. PLANETARY RADIUS CHARACTERIZATION COMPARISON] ---");
+            System.out.println("  1. BLS Box Model Rp  : " + boxChar.planetRadiusEarthAnalytical().formatWithUncertainty("%.3f"));
+            System.out.println("  2. Physical Model Rp : " + physChar.planetRadiusEarthAnalytical().formatWithUncertainty("%.3f")
+                    + " (" + physChar.planetRadiusJupiterMonteCarlo().formatWithUncertainty("%.3f") + ")");
+            if (matchedPlanet != null) {
+                System.out.println("  3. Published Catalog : " + matchedPlanet.planetRadiusEarth().formatWithUncertainty("%.3f")
+                        + " (" + matchedPlanet.planetRadiusJupiter().formatWithUncertainty("%.3f") + ") [" + matchedPlanet.planetName() + "]");
+            }
+
+            System.out.println("\n--- [3. FALSE-POSITIVE VETTING & CANDIDATE ASSESSMENT] ---");
+            System.out.println("  Assessment Category  : [" + vetting.assessmentCategory().getDisplayName() + "]");
+            System.out.println("  Assessment Summary   : " + vetting.assessmentSummary());
+            System.out.println("  Odd-Even Consistency : Odd = " + vetting.oddTransitDepthPpm().formatWithUncertainty("%.1f")
+                    + " (" + vetting.oddTransitCount() + ") vs Even = " + vetting.evenTransitDepthPpm().formatWithUncertainty("%.1f")
+                    + " (" + vetting.evenTransitCount() + ") -> " + String.format(Locale.US, "%.2f sigma (pass=%b)", vetting.oddEvenSignificanceSigma(), vetting.oddEvenConsistent()));
+            System.out.println("  Secondary Eclipse    : Phase 0.50 = " + vetting.phase05SecondaryDepthPpm().formatWithUncertainty("%.1f")
+                    + " (SNR=" + String.format(Locale.US, "%.2f", vetting.phase05SecondarySnr()) + ") | Max Phase "
+                    + String.format(Locale.US, "%.2f = %s (SNR=%.2f)", vetting.maxSecondaryPhase(), vetting.maxSecondaryDepthPpm().formatWithUncertainty("%.1f"), vetting.maxSecondarySnr()));
+            System.out.println("  Morphology           : " + vetting.morphologyClassification());
+            System.out.println("  Centroid Status      : " + vetting.centroidVettingStatus());
+            System.out.println("  Catalog Provenance   : " + vetting.externalCatalogStatus());
+            System.out.println("  Warning Flags        : " + vetting.warningFlags());
+            System.out.println("===================================================================================\n");
+
+            if (outJson != null && !outJson.isBlank()) {
+                Path p = Paths.get(outJson);
+                TransitVettingExporter.exportJson(fit, boxChar, physChar, vetting, p);
+                System.out.println("Exported Phase 4B Vetting JSON to: " + p.toAbsolutePath());
+            }
+            if (outCsv != null && !outCsv.isBlank()) {
+                Path p = Paths.get(outCsv);
+                TransitVettingExporter.exportPhaseWindowCsv(fit, p);
+                System.out.println("Exported Phase 4B Phase-Window Residuals CSV to: " + p.toAbsolutePath());
+            }
+        } catch (Exception ex) {
+            log.error("Failed to model and vet FITS candidate: {}", ex.getMessage(), ex);
+            System.err.println("Phase 4B Modeling/Vetting Error: " + ex.getMessage());
         }
     }
 }
