@@ -97,4 +97,31 @@ class AstraCliTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("Should execute characterize-fits on authentic Kepler-10 (KIC 11904151) Q2 FITS")
+    void testCliCharacterizeFits() throws Exception {
+        Path fitsPath = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits");
+        if (java.nio.file.Files.exists(fitsPath)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            PrintStream origOut = System.out;
+            try {
+                System.setOut(new PrintStream(out));
+                AstraCli.main(new String[]{
+                        "characterize-fits",
+                        fitsPath.toString(),
+                        "--albedo=0.0",
+                        "--redistribution=0.25",
+                        "--mc-samples=5000"
+                });
+                String output = out.toString();
+                assertTrue(output.contains("ASTRA Phase 4A Planetary Physical Characterization Report"));
+                assertTrue(output.contains("Matched Host Star:      Kepler-10"));
+                assertTrue(output.contains("DEGENERATE_FROM_BOX_MODEL"));
+                assertTrue(output.contains("PUBLISHED CATALOG REFERENCE COMPARISON (Kepler-10 b)"));
+            } finally {
+                System.setOut(origOut);
+            }
+        }
+    }
 }

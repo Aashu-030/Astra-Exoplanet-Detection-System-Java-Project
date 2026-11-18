@@ -1,10 +1,12 @@
 package org.astra.cli;
 
+import org.astra.astronomy.catalog.NasaExoplanetTapClient;
 import org.astra.astronomy.csv.CsvLightCurveReader;
 import org.astra.astronomy.fits.FitsLightCurveReader;
 import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.astronomy.model.ObservationMetadata;
 import org.astra.core.bls.*;
+import org.astra.core.characterization.*;
 import org.astra.core.model.LightCurve;
 import org.astra.core.preprocessing.*;
 import org.slf4j.Logger;
@@ -85,6 +87,16 @@ public class AstraCli {
             return;
         }
 
+        if ("characterize-fits".equalsIgnoreCase(args[0]) || "characterize-planet".equalsIgnoreCase(args[0])) {
+            if (args.length < 2) {
+                System.err.println("Error: " + args[0] + " requires a FITS file path.");
+                System.err.println("Usage: astra-cli characterize-fits <path> [--rank=1] [--albedo=0.0] [--redistribution=0.25] [--mc-samples=20000] [--seed=20260401] [--out-json=path.json] [--out-csv=path.csv]");
+                return;
+            }
+            executeCharacterizeFits(args);
+            return;
+        }
+
         System.err.println("Unknown command: " + args[0]);
         printHelp();
     }
@@ -95,6 +107,7 @@ public class AstraCli {
         System.out.println("  load-fits <path>                Load and summarize an astronomical FITS light curve");
         System.out.println("  preprocess-fits <path> [outCsv] Run transit-preserving preprocessing on a FITS file");
         System.out.println("  detect-transits <path> [opts]   Run Box Least Squares (BLS) periodic transit search on FITS/CSV");
+        System.out.println("  characterize-fits <path> [opts] Run BLS detection + NASA TAP stellar lookup + Planetary Characterization");
         System.out.println("  load-csv <path> [target]        Load and summarize a CSV light curve");
         System.out.println("  demo                            Run a baseline synthetic light-curve demonstration");
         System.out.println("  --version                       Print version information");
@@ -337,6 +350,144 @@ public class AstraCli {
         } catch (Exception ex) {
             log.error("Failed to load CSV file: {}", ex.getMessage(), ex);
             System.err.println("CSV Ingestion Error: " + ex.getMessage());
+        }
+    }
+
+    private static void executeCharacterizeFits(String[] args) {
+        try {
+            Path inputPath = Paths.get(args[1]);
+            int candidateRank = 1;
+            double bondAlbedo = 0.0;
+            double redistribution = CharacterizationAssumptions.REDISTRIBUTION_FULL_UNIFORM;
+            int mcSamples = 20_000;
+            long seed = 20260401L;
+            boolean preferIndividual = true;
+            String outJson = null;
+            String outCsv = null;
+
+            for (int i = 2; i < args.length; i++) {
+                String arg = args[i];
+                if (arg.startsWith("--rank=")) {
+                    candidateRank = Integer.parseInt(arg.substring("--rank=".length()));
+                } else if (arg.startsWith("--albedo=")) {
+                    bondAlbedo = Double.parseDouble(arg.substring("--albedo=".length()));
+                } else if (arg.startsWith("--redistribution=")) {
+                    redistribution = Double.parseDouble(arg.substring("--redistribution=".length()));
+                } else if (arg.startsWith("--mc-samples=")) {
+                    mcSamples = Integer.parseInt(arg.substring("--mc-samples=".length()));
+                } else if (arg.startsWith("--seed=")) {
+                    seed = Long.parseLong(arg.substring("--seed=".length()));
+                } else if ("--composite-catalog".equalsIgnoreCase(arg)) {
+                    preferIndividual = false;
+                } else if (arg.startsWith("--out-json=")) {
+                    outJson = arg.substring("--out-json=".length());
+                } else if (arg.startsWith("--out-csv=")) {
+                    outCsv = arg.substring("--out-csv=".length());
+                }
+            }
+
+            AstronomicalDataSet dataset = new FitsLightCurveReader().read(inputPath);
+            PreprocessedLightCurve prep = new LightCurvePreprocessor().process(dataset.getLightCurve());
+            BlsPeriodogram pgram = new BoxLeastSquaresAnalyzer().analyze(
+                    prep.getDetrendedLightCurve(), BlsConfig.defaultShortPeriodSearch(), null, null);
+
+            List<BlsCandidate> cands = pgram.getCandidates();
+            if (cands.isEmpty()) {
+                System.err.println("No periodic transit candidates detected by BLS.");
+                return;
+            }
+            int idx = Math.max(0, Math.min(cands.size() - 1, candidateRank - 1));
+            BlsCandidate candidate = cands.get(idx);
+
+            NasaExoplanetTapClient tapClient = new NasaExoplanetTapClient();
+            NasaExoplanetTapClient.CatalogLookupResult lookup =
+                    tapClient.lookupByObservationMetadata(dataset.getMetadata(), preferIndividual);
+            StellarParameters star = lookup.stellarParameters();
+            CatalogPlanetReference matchedPlanet =
+                    NasaExoplanetTapClient.matchPlanetByPeriod(lookup.systemPlanets(), candidate.periodDays());
+
+            String regimeLabel = String.format(Locale.US, "Configured Heat Redistribution (f = %.4f, A_B = %.2f)",
+                    redistribution, bondAlbedo);
+            CharacterizationAssumptions assumptions = new CharacterizationAssumptions(
+                    bondAlbedo, redistribution, regimeLabel, true, mcSamples, seed);
+
+            PlanetaryCharacterizationResult res = new PlanetaryCharacterizationEngine().characterize(
+                    dataset.getMetadata().targetId(), candidate, star, assumptions, matchedPlanet);
+
+            System.out.println("\n=== ASTRA Phase 4A Planetary Physical Characterization Report ===");
+            System.out.println("Target FITS Identifier: " + res.targetId());
+            System.out.println("Matched Host Star:      " + star.matchedHostname() + " (" + star.ticId() + " | " + star.gaiaDr3Id() + ")");
+            System.out.println("Coordinate Match:       RA=" + String.format(Locale.US, "%.5f", star.raDegrees())
+                    + ", Dec=" + String.format(Locale.US, "%.5f", star.decDegrees())
+                    + " (sep=" + String.format(Locale.US, "%.2f arcsec", star.angularSeparationArcsec()) + ")");
+            System.out.println("Catalog Source:         " + star.catalogTableName() + " [" + star.sourceType().getDisplayName() + "]");
+
+            System.out.println("\n--- [1. OBSERVED & CATALOG STELLAR PROPERTIES] ---");
+            System.out.println("  Stellar Radius (R_*): " + star.radiusSolar().formatWithUncertainty("%.3f") + " [" + star.radiusSolar().provenanceReference() + "]");
+            System.out.println("  Stellar Mass (M_*):   " + star.massSolar().formatWithUncertainty("%.3f") + " [" + star.massSolar().provenanceReference() + "]");
+            System.out.println("  Effective Temp (Teff):" + star.effectiveTempKelvin().formatWithUncertainty("%.0f") + " [" + star.effectiveTempKelvin().provenanceReference() + "]");
+            System.out.println("  Surface Gravity logg: " + star.surfaceGravityLogG().formatWithUncertainty("%.3f"));
+            System.out.println("  Metallicity [Fe/H]:   " + star.metallicityFeH().formatWithUncertainty("%.3f"));
+
+            System.out.println("\n--- [2. FITTED & OBSERVED TRANSIT PARAMETERS (ASTRA BLS Rank #" + candidate.rank() + ")] ---");
+            System.out.println("  Orbital Period (P):   " + res.orbitalPeriodDays().formatWithUncertainty("%.6f"));
+            System.out.println("  Transit Epoch (T0):   " + res.transitEpochBjd().formatWithUncertainty("%.6f"));
+            System.out.println("  Transit Duration:     " + res.transitDurationHours().formatWithUncertainty("%.3f"));
+            System.out.println("  Observed Depth:       " + res.observedTransitDepth().formatWithUncertainty("%.1f"));
+
+            System.out.println("\n--- [3. ASSUMED PHYSICAL MODEL PARAMETERS] ---");
+            System.out.println("  Bond Albedo (A_B):    " + String.format(Locale.US, "%.3f", assumptions.bondAlbedo()));
+            System.out.println("  Heat Factor (f):      " + String.format(Locale.US, "%.4f (%s)", assumptions.heatRedistributionFactor(), assumptions.heatRedistributionRegime()));
+            System.out.println("  Orbit Eccentricity:   e = 0 (circular assumed)");
+            System.out.println("  Monte Carlo Samples:  " + assumptions.monteCarloSamples() + " (seed=" + assumptions.randomSeed() + ")");
+
+            System.out.println("\n--- [4. DERIVED PLANETARY QUANTITIES] ---");
+            System.out.println("  Radius Ratio Rp/R* (Analytical): " + res.radiusRatioAnalytical().formatWithUncertainty("%.5f"));
+            System.out.println("  Radius Ratio Rp/R* (MonteCarlo): " + res.radiusRatioMonteCarlo().formatWithUncertainty("%.5f"));
+            System.out.println("  Planet Radius Rp (Analytical):   " + res.planetRadiusEarthAnalytical().formatWithUncertainty("%.3f"));
+            System.out.println("  Planet Radius Rp (MonteCarlo):   " + res.planetRadiusEarthMonteCarlo().formatWithUncertainty("%.3f")
+                    + " | " + res.planetRadiusJupiterMonteCarlo().formatWithUncertainty("%.3f")
+                    + " | " + res.planetRadiusKmMonteCarlo().formatWithUncertainty("%.0f"));
+            System.out.println("  Semi-Major Axis a (Analytical):  " + res.semiMajorAxisAuAnalytical().formatWithUncertainty("%.5f"));
+            System.out.println("  Semi-Major Axis a (MonteCarlo):  " + res.semiMajorAxisAuMonteCarlo().formatWithUncertainty("%.5f")
+                    + " | a/R* = " + res.scaledSemiMajorAxisArMonteCarlo().formatWithUncertainty("%.2f"));
+            System.out.println("  Equilibrium Temp Teq (Analytic): " + res.equilibriumTempKelvinAnalytical().formatWithUncertainty("%.0f") + " [MODEL-DEPENDENT]");
+            System.out.println("  Equilibrium Temp Teq (MC):       " + res.equilibriumTempKelvinMonteCarlo().formatWithUncertainty("%.0f") + " [MODEL-DEPENDENT]");
+            System.out.println("  Central Chord Duration (b=0):    " + res.theoreticalCentralDurationHours().formatWithUncertainty("%.3f"));
+            System.out.println("  Impact Parameter (b):            " + res.impactParameterStatus().provenanceReference());
+            System.out.println("  Orbital Inclination (i):         " + res.orbitalInclinationStatus().provenanceReference());
+
+            if (res.catalogReference() != null) {
+                CatalogPlanetReference cat = res.catalogReference();
+                System.out.println("\n--- [5. PUBLISHED CATALOG REFERENCE COMPARISON (" + cat.planetName() + ")] ---");
+                System.out.println("  Catalog Period:       " + cat.orbitalPeriodDays().formatWithUncertainty("%.6f"));
+                System.out.println("  Catalog Depth:        " + cat.transitDepthPercent().formatWithUncertainty("%.4f"));
+                System.out.println("  Catalog Planet Radius:" + cat.radiusEarth().formatWithUncertainty("%.3f")
+                        + " (" + cat.radiusJupiter().formatWithUncertainty("%.3f") + ")");
+                System.out.println("  Catalog Semi-Major a: " + cat.semiMajorAxisAu().formatWithUncertainty("%.5f"));
+                System.out.println("  Catalog Eq. Temp Teq: " + cat.equilibriumTempKelvin().formatWithUncertainty("%.0f"));
+            }
+
+            System.out.println("\n--- [6. DIAGNOSTIC WARNINGS & MODEL LIMITATIONS] ---");
+            System.out.println("  Warnings: " + res.warningFlags());
+            for (String lim : res.modelLimitations()) {
+                System.out.println("  * " + lim);
+            }
+            System.out.println("=================================================================\n");
+
+            if (outJson != null && !outJson.isBlank()) {
+                Path p = Paths.get(outJson);
+                CharacterizationResultExporter.exportJson(res, p);
+                System.out.println("Exported characterization JSON to: " + p.toAbsolutePath());
+            }
+            if (outCsv != null && !outCsv.isBlank()) {
+                Path p = Paths.get(outCsv);
+                CharacterizationResultExporter.exportCsv(res, p);
+                System.out.println("Exported characterization CSV to: " + p.toAbsolutePath());
+            }
+        } catch (Exception ex) {
+            log.error("Failed to characterize FITS candidate: {}", ex.getMessage(), ex);
+            System.err.println("Planetary Characterization Error: " + ex.getMessage());
         }
     }
 }

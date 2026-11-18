@@ -36,12 +36,23 @@ The engineering roadmap for ASTRA is organized into distinct phases ensuring com
 - [x] Phase folding, peak-preserving min/max envelope display downsampling, and individual transit event inspection (`PhaseFolder`).
 - [x] Interactive JavaFX Transit Detection Workbench (`AstraDesktopApp`) and headless CLI (`detect-transits`).
 
-## Phase 4: Validation Engine & Synthetic Modeling
-- [ ] Analytical Mandel-Agol (2002) transit light curve generator.
-- [ ] Quadratic and non-linear limb darkening models.
-- [ ] Injection-recovery test suite: inject artificial planets into quiet and active Kepler/TESS stars.
-- [ ] Algorithm sensitivity benchmarks and recovery completeness matrices.
-- [ ] False-positive diagnostics (Odd/Even depth comparison, secondary eclipse vetting).
+## Phase 3C: Independent Scientific Validation & Detection Reliability [COMPLETED]
+- [x] Isolated Python/Astropy reference environment (`C:\astra\.venv-validation`, `astropy==8.0.3`).
+- [x] Head-to-head comparison against `astropy.timeseries.BoxLeastSquares` across 4 datasets (`HAT-P-7 b`, `Kepler-10 b`, held-out `TrES-2 b`, gapped synthetic).
+- [x] Null false-alarm simulations (white & $\text{AR}(1)$ red noise) and 32-run Monte Carlo injection-recovery ($100\text{--}300\text{ ppm}$).
+
+## Phase 4A: Research-Grade Exoplanet Physical Characterization [COMPLETED]
+- [x] Hardened NASA Exoplanet Archive TAP client (`NasaExoplanetTapClient`) with J2000 coordinate matching ($\le 25''$), `ps` individual solution vs. `pscomppars` provenance tracking, and anti-misidentification conflict verification.
+- [x] Planetary characterization engine (`PlanetaryCharacterizationEngine`) implementing IAU 2015 nominal constants ($R_p/R_*, R_p, a, a/R_*, T_{\text{eq}}, T_{\text{dur,central}}$).
+- [x] Dual uncertainty propagation: analytical first-order error propagation and deterministic split-normal truncated Monte Carlo sampling ($20,000$ samples, 16th/50th/84th percentiles).
+- [x] Explicit box-model degeneracy tagging (`DEGENERATE_FROM_BOX_MODEL` for $b$ and $i$) and automatic grazing-duration detection (`GRAZING_OR_HIGH_IMPACT_DURATION`).
+- [x] End-to-end validation on 3 authentic NASA Kepler systems (`Kepler-10 b`, `HAT-P-7 b`, `TrES-2 b`).
+- [x] Interactive JavaFX Planetary Characterization Workbench tab and headless CLI (`characterize-fits`) with JSON/CSV export.
+
+## Phase 4B: Limb-Darkened Transit Fitting & False-Positive Vetting [NEXT]
+- [ ] Analytical Mandel-Agol (2002) transit light curve generator & fitter.
+- [ ] Quadratic and non-linear limb darkening models to break $b / i$ degeneracy.
+- [ ] Automated false-positive diagnostics (Odd/Even depth comparison, secondary eclipse vetting at $\phi = 0.5$).
 
 ## Phase 5: Storage Layer & Persistence
 - [ ] PostgreSQL database schema definition (DDL).

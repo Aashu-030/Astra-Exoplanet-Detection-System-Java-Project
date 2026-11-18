@@ -1,6 +1,27 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2, 3A, 3B & Phase 3C Completed
+## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C & Phase 4A Completed
+
+### Phase 4A: Research-Grade Exoplanet Physical Characterization [COMPLETED]
+1. **Hardened NASA Exoplanet Archive TAP Client (`NasaExoplanetTapClient`)**:
+   - Queries `https://exoplanetarchive.ipac.caltech.edu/TAP/sync` (validated via `SecureNetworkPolicy`), matching host stars by authoritative J2000 FITS header coordinates (`RA_OBJ`, `DEC_OBJ`) within $\le 25\text{ arcsec}$.
+   - Distinguishes single-study published solutions (`ps where default_flag=1`) from composite records (`pscomppars`), automatically supplementing `null` fields from `pscomppars` with explicit per-parameter `(pscomppars supplement)` provenance tags.
+   - Enforces `verifyNoIdentifierConflict()` so any mismatch between a requested target name and coordinate-resolved host star (e.g., requesting `"Kepler-10"` with `KIC 10666592` `HAT-P-7` coordinates) throws an immediate `SecurityException`.
+2. **Planetary Physical Characterization & Dual Uncertainty Propagation (`PlanetaryCharacterizationEngine`)**:
+   - Implements IAU 2015 Resolution B2/B3 nominal constants ($R_\odot = 695,700\text{ km}$, $R_\oplus = 6,378.137\text{ km}$, $R_J = 71,492\text{ km}$, $(GM)_\odot = 1.3271244 \times 10^{20}\text{ m}^3\text{s}^{-2}$, $1\text{ AU} = 149,597,870.700\text{ km}$).
+   - Derives $R_p/R_* \approx \sqrt{\delta}$, $R_p$ ($R_\oplus, R_J, \text{km}$), orbital semi-major axis $a$ ($\text{AU}, \text{km}, a/R_*$), model-dependent equilibrium temperature $T_{\text{eq}}$ (with configurable Bond albedo $A_B$ and heat redistribution factor $f$), and theoretical central transit chord duration $T_{\text{dur}}(b=0)$.
+   - Propagates uncertainties via **both** analytical first-order error propagation and deterministic split-normal truncated Monte Carlo sampling ($20,000$ samples, seed `20260401L`, reporting 16th/50th/84th percentiles).
+   - Explicitly tags impact parameter ($b$) and orbital inclination ($i$) as `DEGENERATE_FROM_BOX_MODEL` and raises `GRAZING_OR_HIGH_IMPACT_DURATION` when $T_{\text{dur,obs}} < 0.78\,T_{\text{dur,central}}(b=0)$.
+3. **End-to-End Scientific Validation on 3 Authentic NASA Kepler Exoplanet Systems**:
+   - **`Kepler-10 b` (`KIC 11904151`, Q2 FITS)**: Matched `Kepler-10` ($0.70''$), derived $R_p = 1.463 \pm 0.018\,R_\oplus$ (catalog $1.470^{+0.030}_{-0.020}\,R_\oplus$, $0.48\%$ diff), $a = 0.01685 \pm 0.00013\text{ AU}$ (catalog $0.01685\text{ AU}$), $T_{\text{eq}} = 2188 \pm 16\text{ K}$ (catalog $2188 \pm 16\text{ K}$).
+   - **`HAT-P-7 b` (`KIC 10666592`, Q0 FITS)**: Matched `HAT-P-7` ($0.23''$), derived $R_p = 17.031 \pm 2.384\,R_\oplus = 1.522\,R_J$ (catalog $16.926\,R_\oplus = 1.510\,R_J$, $0.62\%$ diff), $a = 0.03844 \pm 0.00558\text{ AU}$ (catalog $0.03809\text{ AU}$).
+   - **`TrES-2 b / Kepler-1 b` (`KIC 11446443`, Q0 FITS)**: Matched `TrES-2` ($0.15''$), derived $R_p = 13.247 \pm 0.828\,R_\oplus = 1.182\,R_J$ vs. catalog $15.244\,R_\oplus = 1.360\,R_J$, $T_{\text{eq}} = 1500 \pm 73\text{ K}$ (catalog $1466 \pm 9\text{ K}$), and automatically raised `[GRAZING_OR_HIGH_IMPACT_DURATION]` explaining the V-shaped grazing box-depth attenuation ($b \approx 0.854$).
+4. **JavaFX Workbench, CLI & Documentation**:
+   - Added Tab 4 (**Planetary Characterization (Phase 4A)**) and configurable albedo / heat-redistribution controls + JSON export to `AstraDesktopApp`.
+   - Added `characterize-fits` command to `AstraCli` with JSON/CSV export (`CharacterizationResultExporter`).
+   - Created `docs/PLANETARY_CHARACTERIZATION.md`.
+
+---
 
 ### Phase 3C: Independent Scientific Validation & Detection Reliability [COMPLETED]
 1. **Isolated External Python/Astropy Reference Environment**:
@@ -45,13 +66,13 @@
 ### Test & Build Execution Metrics
 - **Maven Reactor**:
   - `astra-parent`: SUCCESS
-  - `astra-core`: SUCCESS (29 tests)
-  - `astra-astronomy`: SUCCESS (17 tests)
+  - `astra-core`: SUCCESS (33 tests)
+  - `astra-astronomy`: SUCCESS (19 tests)
   - `astra-validation`: SUCCESS (4 tests — including live Astropy comparison, null FAP, Monte Carlo injection-recovery, and EB tests)
   - `astra-storage`: SUCCESS
-  - `astra-desktop`: SUCCESS (1 test + live JavaFX BLS workbench verification)
-  - `astra-cli`: SUCCESS (6 tests)
-- **Total Automated JUnit Tests**: **57 passed**, 0 failures, 0 errors, 0 skipped.
+  - `astra-desktop`: SUCCESS (1 test + live JavaFX Phase 4A characterization workbench verification)
+  - `astra-cli`: SUCCESS (7 tests)
+- **Total Automated JUnit Tests**: **64 passed**, 0 failures, 0 errors, 0 skipped.
 
 ---
 

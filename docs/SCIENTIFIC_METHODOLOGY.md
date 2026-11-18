@@ -102,3 +102,21 @@ A detection candidate must undergo rigorous validation before being qualified as
 - **Even/Odd Transit Depth Test**: Reject eclipsing binary (EB) secondary eclipses where alternating depths differ due to distinct stellar surface temperatures.
 - **Secondary Eclipse Check**: Search at phase $\phi = 0.5$ (for circular orbits) to rule out stellar companions.
 - **Duration vs. Physical Limits**: Verify that duration does not exceed the theoretical maximum central transit duration ($b=0$).
+
+## 6. Planetary Physical Characterization & Uncertainty Propagation (Phase 4A)
+
+Once a periodic transit signal $(P, T_0, T_{\text{dur}}, \delta \pm \sigma_\delta)$ is recovered and the host star's physical parameters $(R_*, M_*, T_{\text{eff}})$ are retrieved via J2000 coordinate matching against the NASA Exoplanet Archive TAP service (`NasaExoplanetTapClient`), `PlanetaryCharacterizationEngine` derives planetary physical parameters using **IAU 2015 Resolution B2/B3** nominal constants ($R_\odot = 695,700\text{ km}$, $R_\oplus = 6,378.137\text{ km}$, $R_J = 71,492\text{ km}$, $(GM)_\odot = 1.3271244 \times 10^{20}\text{ m}^3\text{s}^{-2}$, $1\text{ AU} = 149,597,870.700\text{ km}$):
+
+1. **Planet-to-Star Radius Ratio** (box-model approximation):
+   $$k = \frac{R_p}{R_*} \approx \sqrt{\delta}, \quad \sigma_k = \frac{\sigma_\delta}{2\sqrt{\delta}}$$
+2. **Planetary Radius**:
+   $$R_p = R_* \sqrt{\delta}, \quad \frac{\sigma_{R_p,\pm}}{R_p} = \sqrt{\left(\frac{\sigma_\delta}{2\delta}\right)^2 + \left(\frac{\sigma_{R_*,\pm}}{R_*}\right)^2}$$
+3. **Orbital Semi-Major Axis** (Kepler's Third Law for $M_p \ll M_*$):
+   $$a = \left(\frac{(GM)_\odot (M_*/M_\odot) P^2}{4\pi^2}\right)^{1/3}, \quad \frac{\sigma_a}{a} = \sqrt{\left(\frac{1}{3}\frac{\sigma_{M_*}}{M_*}\right)^2 + \left(\frac{2}{3}\frac{\sigma_P}{P}\right)^2}$$
+4. **Model-Dependent Equilibrium Temperature**:
+   $$T_{\text{eq}} = T_{\text{eff}} \sqrt{\frac{R_*}{a}} \left[ f (1 - A_B) \right]^{1/4}$$
+   where $A_B \in [0, 1)$ is the assumed Bond albedo and $f \in \{0.25, 0.50, 2/3\}$ is the heat redistribution factor.
+5. **Dual Uncertainty Propagation**:
+   Every derived quantity is computed with both **Analytical First-Order Error Propagation** and **Deterministic Split-Normal Truncated Monte Carlo Sampling** ($20,000$ samples, reporting 16th/50th/84th percentiles).
+6. **Box-Model Degeneracies**:
+   Impact parameter ($b$) and orbital inclination ($i$) are explicitly labeled `DEGENERATE_FROM_BOX_MODEL`, and transits with $T_{\text{dur}} < 0.78\,T_{\text{dur,central}}(b=0)$ are automatically flagged `GRAZING_OR_HIGH_IMPACT_DURATION`. See `docs/PLANETARY_CHARACTERIZATION.md` for complete derivations and 3-system empirical benchmarks.

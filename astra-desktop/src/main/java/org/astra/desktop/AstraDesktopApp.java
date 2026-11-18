@@ -12,11 +12,13 @@ import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import org.astra.astronomy.catalog.NasaExoplanetTapClient;
 import org.astra.astronomy.csv.CsvLightCurveReader;
 import org.astra.astronomy.fits.FitsLightCurveReader;
 import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.astronomy.model.ObservationMetadata;
 import org.astra.core.bls.*;
+import org.astra.core.characterization.*;
 import org.astra.core.model.LightCurve;
 import org.astra.core.preprocessing.*;
 
@@ -35,11 +37,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class AstraDesktopApp extends Application {
 
-    public static final String TITLE = "ASTRA — Astronomical Signal & Transit Research Analyzer (Phase 3B Transit Detection Workbench)";
+    public static final String TITLE = "ASTRA — Astronomical Signal & Transit Research Analyzer (Phase 4A Planetary Characterization Workbench)";
 
     private AstronomicalDataSet currentDataset;
     private PreprocessedLightCurve currentResult;
     private BlsPeriodogram currentPeriodogram;
+    private PlanetaryCharacterizationResult currentCharacterization;
+    private final NasaExoplanetTapClient tapClient = new NasaExoplanetTapClient();
     private final AtomicBoolean blsCancelFlag = new AtomicBoolean(false);
 
     // Preprocessing Charts
@@ -80,9 +84,15 @@ public class AstraDesktopApp extends Application {
     private ComboBox<String> candidateSelector;
     private ComboBox<String> transitEventSelector;
 
+    // Planetary Characterization Controls (Phase 4A)
+    private TextField bondAlbedoField;
+    private ComboBox<String> heatRedistributionSelector;
+    private CheckBox preferIndividualCatalogCheck;
+
     // Text Reports
     private TextArea reportArea;
     private TextArea blsDiagnosticsArea;
+    private TextArea characterizationReportArea;
     private Label statusBanner;
     private TabPane centerTabs;
 
@@ -125,19 +135,21 @@ public class AstraDesktopApp extends Application {
         if (verifyMode) {
             new Thread(() -> {
                 try {
-                    Thread.sleep(4000);
+                    Thread.sleep(7000);
                     Platform.runLater(() -> {
                         scaleTimeRange(0.5);
                         shiftTimeRange(0.1);
                         resetFullTimeRange();
                         BlsCandidate top = (currentPeriodogram != null) ? currentPeriodogram.getTopCandidate() : null;
+                        PlanetaryCharacterizationResult ch = currentCharacterization;
                         System.out.println("JAVAFX_WORKBENCH_VERIFIED: rawSeries=" + rawChart.getData().size()
                                 + ", normSeries=" + normChart.getData().size()
                                 + ", detSeries=" + detChart.getData().size()
                                 + ", blsSeries=" + blsPeriodogramChart.getData().size()
                                 + ", phaseSeries=" + phaseFoldedChart.getData().size()
                                 + ", topCandidatePeriod=" + (top != null ? String.format(Locale.US, "%.6f", top.periodDays()) : "NONE")
-                                + ", topCandidateSde=" + (top != null ? String.format(Locale.US, "%.2f", top.sde()) : "0.0"));
+                                + ", topCandidateSde=" + (top != null ? String.format(Locale.US, "%.2f", top.sde()) : "0.0")
+                                + ", characterizedPlanetRadiusEarth=" + (ch != null ? String.format(Locale.US, "%.3f", ch.planetRadiusEarthMonteCarlo().value()) : "NONE"));
                         primaryStage.close();
                         Platform.exit();
                     });
@@ -213,13 +225,26 @@ public class AstraDesktopApp extends Application {
             if (f != null) exportBlsPeriodogramCsvAsync(f.toPath());
         });
 
+        Button exportCharJsonBtn = new Button("Export Characterization JSON");
+        exportCharJsonBtn.setStyle("-fx-background-color: #d97706; -fx-text-fill: white; -fx-font-weight: bold;");
+        exportCharJsonBtn.setOnAction(e -> {
+            if (currentCharacterization == null) {
+                statusBanner.setText("Run Planetary Characterization first before exporting.");
+                return;
+            }
+            FileChooser chooser = new FileChooser();
+            chooser.setInitialFileName("astra_planetary_characterization.json");
+            File f = chooser.showSaveDialog(stage);
+            if (f != null) exportCharacterizationJsonAsync(f.toPath());
+        });
+
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         Label runtimeInfo = new Label("Java " + System.getProperty("java.version") + " | Peak-Preserving Display");
         runtimeInfo.setStyle("-fx-text-fill: #94a3b8; -fx-font-size: 11px;");
 
-        bar.getChildren().addAll(title, loadFitsBtn, loadCsvBtn, exportPreprocessedBtn, exportBlsJsonBtn, exportPgramCsvBtn, spacer, runtimeInfo);
+        bar.getChildren().addAll(title, loadFitsBtn, loadCsvBtn, exportPreprocessedBtn, exportBlsJsonBtn, exportPgramCsvBtn, exportCharJsonBtn, spacer, runtimeInfo);
         return bar;
     }
 
@@ -301,8 +326,31 @@ public class AstraDesktopApp extends Application {
         transitEventSelector.setPromptText("Jump to Predicted Transit Window...");
         transitEventSelector.setOnAction(e -> jumpToSelectedTransitWindow());
 
-        // Section 3: Time Navigation
-        Label navTitle = new Label("3. Time-Range Zoom & Pan (BJD)");
+        // Section 3: Planetary Characterization Engine (Phase 4A)
+        Label charTitle = new Label("3. Planetary Characterization (Phase 4A)");
+        charTitle.setStyle("-fx-text-fill: #fbbf24; -fx-font-size: 13px; -fx-font-weight: bold;");
+
+        bondAlbedoField = new TextField("0.00");
+        heatRedistributionSelector = new ComboBox<>();
+        heatRedistributionSelector.setMaxWidth(Double.MAX_VALUE);
+        heatRedistributionSelector.getItems().addAll(
+                "f = 0.25 (Uniform Global 4pi Redistribution)",
+                "f = 0.50 (Uniform Dayside-Only Redistribution)",
+                "f = 0.6667 (Instant Reradiation / Zero Circulation)"
+        );
+        heatRedistributionSelector.getSelectionModel().select(0);
+
+        preferIndividualCatalogCheck = new CheckBox("Prefer Published Solution (ps default_flag=1)");
+        preferIndividualCatalogCheck.setSelected(true);
+        preferIndividualCatalogCheck.setStyle("-fx-text-fill: #cbd5e1; -fx-font-size: 11px;");
+
+        Button runCharBtn = new Button("Characterize Selected Candidate");
+        runCharBtn.setMaxWidth(Double.MAX_VALUE);
+        runCharBtn.setStyle("-fx-background-color: #d97706; -fx-text-fill: white; -fx-font-weight: bold;");
+        runCharBtn.setOnAction(e -> runPlanetaryCharacterizationAsync());
+
+        // Section 4: Time Navigation
+        Label navTitle = new Label("4. Time-Range Zoom & Pan (BJD)");
         navTitle.setStyle("-fx-text-fill: #34d399; -fx-font-size: 13px; -fx-font-weight: bold;");
 
         minBjdField = new TextField();
@@ -340,6 +388,12 @@ public class AstraDesktopApp extends Application {
                 blsProgressBar,
                 labeledControl("Inspect Ranked Candidate:", candidateSelector),
                 labeledControl("Inspect Individual Transit Event:", transitEventSelector),
+                new Separator(),
+                charTitle,
+                labeledControl("Assumed Bond Albedo A_B [0.0, 1.0):", bondAlbedoField),
+                labeledControl("Assumed Heat Redistribution f:", heatRedistributionSelector),
+                preferIndividualCatalogCheck,
+                runCharBtn,
                 new Separator(),
                 navTitle,
                 labeledControl("BJD Range [Min, Max]:", new HBox(4, minBjdField, maxBjdField)),
@@ -409,15 +463,20 @@ public class AstraDesktopApp extends Application {
         blsDiagnosticsArea.setEditable(false);
         blsDiagnosticsArea.setStyle("-fx-control-inner-background: #0f172a; -fx-text-fill: #e879f9; -fx-font-family: Consolas; -fx-font-size: 12px;");
 
+        characterizationReportArea = new TextArea();
+        characterizationReportArea.setEditable(false);
+        characterizationReportArea.setStyle("-fx-control-inner-background: #0f172a; -fx-text-fill: #fbbf24; -fx-font-family: Consolas; -fx-font-size: 12px;");
+
         Tab tabBlsPgram = new Tab("1. BLS Periodogram", blsPeriodogramChart);
         Tab tabPhaseFold = new Tab("2. Phase-Folded Transit & Model", phaseFoldedChart);
         Tab tabBlsReport = new Tab("3. BLS Candidates & Transit Events", blsDiagnosticsArea);
-        Tab tabNorm = new Tab("4. Normalized + Trend", normChart);
-        Tab tabDet = new Tab("5. Detrended Light Curve", detChart);
-        Tab tabRaw = new Tab("6. Raw Flux", rawChart);
-        Tab tabPrepReport = new Tab("7. Preprocessing Report", reportArea);
+        Tab tabCharReport = new Tab("4. Planetary Characterization (Phase 4A)", characterizationReportArea);
+        Tab tabNorm = new Tab("5. Normalized + Trend", normChart);
+        Tab tabDet = new Tab("6. Detrended Light Curve", detChart);
+        Tab tabRaw = new Tab("7. Raw Flux", rawChart);
+        Tab tabPrepReport = new Tab("8. Preprocessing Report", reportArea);
 
-        tabs.getTabs().addAll(tabBlsPgram, tabPhaseFold, tabBlsReport, tabNorm, tabDet, tabRaw, tabPrepReport);
+        tabs.getTabs().addAll(tabBlsPgram, tabPhaseFold, tabBlsReport, tabCharReport, tabNorm, tabDet, tabRaw, tabPrepReport);
         return tabs;
     }
 
@@ -667,6 +726,7 @@ public class AstraDesktopApp extends Application {
         if (!pgram.getCandidates().isEmpty()) {
             candidateSelector.getSelectionModel().select(0);
             displayCandidatePhaseFoldAndEvents(pgram.getCandidates().get(0));
+            runPlanetaryCharacterizationAsync();
         }
 
         // 3. Populate Full Diagnostics Text Report
@@ -775,7 +835,7 @@ public class AstraDesktopApp extends Application {
             int endIdx = sel.indexOf(" (", atIdx);
             double midBjd = Double.parseDouble(sel.substring(atIdx, endIdx).trim());
             setXAxisBounds(midBjd - 0.35, midBjd + 0.35);
-            centerTabs.getSelectionModel().select(4); // Switch to Detrended Light Curve tab zoomed on transit
+            centerTabs.getSelectionModel().select(5); // Switch to Detrended Light Curve tab zoomed on transit
         } catch (Exception ignored) {
         }
     }
@@ -870,6 +930,166 @@ public class AstraDesktopApp extends Application {
                 Platform.runLater(() -> statusBanner.setText("Export Error: " + ex.getMessage()));
             }
         }, "astra-bls-pgram-exporter").start();
+    }
+
+    private void runPlanetaryCharacterizationAsync() {
+        if (currentDataset == null || currentPeriodogram == null || currentPeriodogram.getCandidates().isEmpty()) {
+            statusBanner.setText("Run BLS Transit Search first before characterizing a candidate.");
+            return;
+        }
+        int idx = Math.max(0, candidateSelector.getSelectionModel().getSelectedIndex());
+        BlsCandidate cand = currentPeriodogram.getCandidates().get(idx);
+        ObservationMetadata meta = currentDataset.getMetadata();
+
+        final double albedo;
+        final double heatFactor;
+        final String heatRegime;
+        final boolean preferIndividual = preferIndividualCatalogCheck.isSelected();
+        try {
+            albedo = Double.parseDouble(bondAlbedoField.getText().trim());
+            int hIdx = heatRedistributionSelector.getSelectionModel().getSelectedIndex();
+            if (hIdx == 1) {
+                heatFactor = CharacterizationAssumptions.REDISTRIBUTION_DAYSIDE_UNIFORM;
+                heatRegime = "Uniform Dayside-Only Redistribution (f = 1/2 = 0.50)";
+            } else if (hIdx == 2) {
+                heatFactor = CharacterizationAssumptions.REDISTRIBUTION_INSTANT_RERADIATION;
+                heatRegime = "Instant Reradiation / Zero Circulation (f = 2/3 = 0.6667)";
+            } else {
+                heatFactor = CharacterizationAssumptions.REDISTRIBUTION_FULL_UNIFORM;
+                heatRegime = "Uniform Global 4pi Redistribution (f = 1/4 = 0.25)";
+            }
+        } catch (Exception ex) {
+            statusBanner.setText("Invalid Bond Albedo parameter: " + ex.getMessage());
+            return;
+        }
+
+        statusBanner.setText("Querying NASA Exoplanet Archive TAP & propagating planetary uncertainties (20,000 MC samples)...");
+        new Thread(() -> {
+            try {
+                StellarParameters star;
+                CatalogPlanetReference matchedPlanet = null;
+                if (Double.isFinite(meta.raDegrees()) && Double.isFinite(meta.decDegrees())
+                        && (meta.raDegrees() != 0.0 || meta.decDegrees() != 0.0)) {
+                    NasaExoplanetTapClient.CatalogLookupResult lookup =
+                            tapClient.lookupByObservationMetadata(meta, preferIndividual);
+                    star = lookup.stellarParameters();
+                    matchedPlanet = NasaExoplanetTapClient.matchPlanetByPeriod(lookup.systemPlanets(), cand.periodDays());
+                } else {
+                    star = StellarParameters.nominalSun();
+                }
+
+                CharacterizationAssumptions assumptions = new CharacterizationAssumptions(
+                        albedo, heatFactor, heatRegime, true, 20_000, 20260401L);
+                PlanetaryCharacterizationResult res = new PlanetaryCharacterizationEngine().characterize(
+                        meta.targetId(), cand, star, assumptions, matchedPlanet);
+
+                Platform.runLater(() -> {
+                    currentCharacterization = res;
+                    populateCharacterizationReport(res, cand);
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> statusBanner.setText("Planetary Characterization Error: " + ex.getMessage()));
+            }
+        }, "astra-characterization-worker").start();
+    }
+
+    private void populateCharacterizationReport(PlanetaryCharacterizationResult res, BlsCandidate cand) {
+        StellarParameters star = res.stellarParameters();
+        CharacterizationAssumptions a = res.assumptions();
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("=========================================================================================\n");
+        sb.append("  ASTRA PHASE 4A RESEARCH-GRADE PLANETARY PHYSICAL CHARACTERIZATION REPORT\n");
+        sb.append("=========================================================================================\n");
+        sb.append("Target FITS Identifier : ").append(res.targetId()).append("\n");
+        sb.append("Matched Host Star      : ").append(star.matchedHostname())
+                .append(" (").append(star.ticId()).append(" | ").append(star.gaiaDr3Id()).append(")\n");
+        sb.append(String.format(Locale.US, "J2000 Coordinate Match : RA=%.5f deg, Dec=%.5f deg (separation=%.2f arcsec)\n",
+                star.raDegrees(), star.decDegrees(), star.angularSeparationArcsec()));
+        sb.append("Catalog Provenance     : ").append(star.catalogTableName())
+                .append(" [").append(star.sourceType().getDisplayName()).append("]\n");
+        sb.append("Retrieval Timestamp    : ").append(star.retrievalTimestampIso()).append("\n\n");
+
+        sb.append("--- [1. OBSERVED & CATALOG STELLAR PROPERTIES] ---\n");
+        sb.append("  Stellar Radius (R_*) : ").append(star.radiusSolar().formatWithUncertainty("%.3f"))
+                .append("  [").append(star.radiusSolar().provenanceReference()).append("]\n");
+        sb.append("  Stellar Mass (M_*)   : ").append(star.massSolar().formatWithUncertainty("%.3f"))
+                .append("  [").append(star.massSolar().provenanceReference()).append("]\n");
+        sb.append("  Effective Temp (Teff): ").append(star.effectiveTempKelvin().formatWithUncertainty("%.0f"))
+                .append("  [").append(star.effectiveTempKelvin().provenanceReference()).append("]\n");
+        sb.append("  Luminosity log(L/Lo) : ").append(star.luminosityLogSolar().formatWithUncertainty("%.3f")).append("\n");
+        sb.append("  Surface Gravity logg : ").append(star.surfaceGravityLogG().formatWithUncertainty("%.3f")).append("\n");
+        sb.append("  Metallicity [Fe/H]   : ").append(star.metallicityFeH().formatWithUncertainty("%.3f")).append("\n\n");
+
+        sb.append("--- [2. FITTED & OBSERVED TRANSIT PARAMETERS (ASTRA BLS Rank #").append(cand.rank()).append(")] ---\n");
+        sb.append("  Orbital Period (P)   : ").append(res.orbitalPeriodDays().formatWithUncertainty("%.6f")).append("\n");
+        sb.append("  Transit Epoch (T0)   : ").append(res.transitEpochBjd().formatWithUncertainty("%.6f")).append("\n");
+        sb.append("  Transit Duration     : ").append(res.transitDurationHours().formatWithUncertainty("%.3f")).append("\n");
+        sb.append("  Observed Depth       : ").append(res.observedTransitDepth().formatWithUncertainty("%.1f"))
+                .append(String.format(Locale.US, " (SDE=%.2f, SNR=%.2f)\n\n", cand.sde(), cand.depthSnr()));
+
+        sb.append("--- [3. ASSUMED PHYSICAL MODEL PARAMETERS] ---\n");
+        sb.append(String.format(Locale.US, "  Bond Albedo (A_B)    : %.3f\n", a.bondAlbedo()));
+        sb.append(String.format(Locale.US, "  Heat Redistribution  : f = %.4f (%s)\n", a.heatRedistributionFactor(), a.heatRedistributionRegime()));
+        sb.append("  Orbital Eccentricity : e = 0.0 (circular orbit assumed)\n");
+        sb.append(String.format(Locale.US, "  Monte Carlo Sampling : %d samples (deterministic seed=%d)\n\n", a.monteCarloSamples(), a.randomSeed()));
+
+        sb.append("--- [4. DERIVED PLANETARY QUANTITIES (Analytical First-Order & Monte Carlo 16th/50th/84th Pct)] ---\n");
+        sb.append("  Radius Ratio Rp/R* (Analytical) : ").append(res.radiusRatioAnalytical().formatWithUncertainty("%.5f")).append("\n");
+        sb.append("  Radius Ratio Rp/R* (MonteCarlo) : ").append(res.radiusRatioMonteCarlo().formatWithUncertainty("%.5f")).append("\n");
+        sb.append("  Planet Radius Rp (Analytical)   : ").append(res.planetRadiusEarthAnalytical().formatWithUncertainty("%.3f")).append("\n");
+        sb.append("  Planet Radius Rp (MonteCarlo)   : ").append(res.planetRadiusEarthMonteCarlo().formatWithUncertainty("%.3f"))
+                .append("  |  ").append(res.planetRadiusJupiterMonteCarlo().formatWithUncertainty("%.3f"))
+                .append("  |  ").append(res.planetRadiusKmMonteCarlo().formatWithUncertainty("%.0f")).append("\n");
+        sb.append("  Semi-Major Axis a (Analytical)  : ").append(res.semiMajorAxisAuAnalytical().formatWithUncertainty("%.5f")).append("\n");
+        sb.append("  Semi-Major Axis a (MonteCarlo)  : ").append(res.semiMajorAxisAuMonteCarlo().formatWithUncertainty("%.5f"))
+                .append("  |  ").append(res.semiMajorAxisKmMonteCarlo().formatWithUncertainty("%.0f"))
+                .append("  |  a/R* = ").append(res.scaledSemiMajorAxisArMonteCarlo().formatWithUncertainty("%.2f")).append("\n");
+        sb.append("  Equilibrium Temp Teq (Analytic) : ").append(res.equilibriumTempKelvinAnalytical().formatWithUncertainty("%.0f"))
+                .append("  [MODEL-DEPENDENT RADIATIVE ESTIMATE, NOT MEASURED SURFACE TEMP]\n");
+        sb.append("  Equilibrium Temp Teq (MC)       : ").append(res.equilibriumTempKelvinMonteCarlo().formatWithUncertainty("%.0f"))
+                .append("  [MODEL-DEPENDENT RADIATIVE ESTIMATE, NOT MEASURED SURFACE TEMP]\n");
+        sb.append("  Central Chord Duration (b = 0)  : ").append(res.theoreticalCentralDurationHours().formatWithUncertainty("%.3f")).append("\n");
+        sb.append("  Impact Parameter (b)            : ").append(res.impactParameterStatus().provenanceReference()).append("\n");
+        sb.append("  Orbital Inclination (i)         : ").append(res.orbitalInclinationStatus().provenanceReference()).append("\n\n");
+
+        if (res.catalogReference() != null) {
+            CatalogPlanetReference cat = res.catalogReference();
+            sb.append("--- [5. PUBLISHED CATALOG REFERENCE COMPARISON (").append(cat.planetName()).append(")] ---\n");
+            sb.append("  Catalog Period       : ").append(cat.orbitalPeriodDays().formatWithUncertainty("%.6f")).append("\n");
+            sb.append("  Catalog Depth (%)    : ").append(cat.transitDepthPercent().formatWithUncertainty("%.4f")).append("\n");
+            sb.append("  Catalog Planet Radius: ").append(cat.radiusEarth().formatWithUncertainty("%.3f"))
+                    .append(" (").append(cat.radiusJupiter().formatWithUncertainty("%.3f")).append(")\n");
+            sb.append("  Catalog Semi-Major a : ").append(cat.semiMajorAxisAu().formatWithUncertainty("%.5f")).append("\n");
+            sb.append("  Catalog Eq. Temp Teq : ").append(cat.equilibriumTempKelvin().formatWithUncertainty("%.0f")).append("\n\n");
+        }
+
+        sb.append("--- [6. DIAGNOSTIC WARNINGS & EXPLICIT MODEL LIMITATIONS] ---\n");
+        sb.append("  Warning Flags: ").append(res.warningFlags()).append("\n");
+        for (String lim : res.modelLimitations()) {
+            sb.append("  * ").append(lim).append("\n");
+        }
+
+        characterizationReportArea.setText(sb.toString());
+        statusBanner.setText(String.format(Locale.US,
+                "Characterized %s (%s): Rp = %s, a = %s, Teq = %s",
+                res.targetId(), star.matchedHostname(),
+                res.planetRadiusEarthMonteCarlo().formatWithUncertainty("%.3f"),
+                res.semiMajorAxisAuMonteCarlo().formatWithUncertainty("%.5f"),
+                res.equilibriumTempKelvinMonteCarlo().formatWithUncertainty("%.0f")));
+    }
+
+    private void exportCharacterizationJsonAsync(Path outPath) {
+        PlanetaryCharacterizationResult ch = currentCharacterization;
+        if (ch == null) return;
+        new Thread(() -> {
+            try {
+                CharacterizationResultExporter.exportJson(ch, outPath);
+                Platform.runLater(() -> statusBanner.setText("Exported planetary characterization JSON: " + outPath.toAbsolutePath()));
+            } catch (Exception ex) {
+                Platform.runLater(() -> statusBanner.setText("Export Error: " + ex.getMessage()));
+            }
+        }, "astra-char-json-exporter").start();
     }
 
     public static void main(String[] args) {

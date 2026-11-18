@@ -41,14 +41,15 @@ ASTRA is engineered as a clean, multi-module Maven system. The modules are stric
   - `LightCurve`: Immutable representation of photometric time series $(t, F, \sigma_F)$.
   - `org.astra.core.preprocessing`: Transit-preserving preprocessing (`LightCurvePreprocessor`, `RobustStatistics`, `ObservationSegment`, `PreprocessingConfig`, `PreprocessedLightCurve`, `PreprocessedLightCurveExporter`).
   - `org.astra.core.bls`: Weighted Box-Least-Squares periodic transit search (`BoxLeastSquaresAnalyzer`, `BlsConfig`, `BlsPeriodogram`, `BlsCandidate`, `PhaseFolder`, `BlsResultExporter`).
+  - `org.astra.core.characterization`: Research-grade planetary physical characterization & uncertainty propagation (`PlanetaryCharacterizationEngine`, `PlanetaryCharacterizationResult`, `StellarParameters`, `CatalogPlanetReference`, `CharacterizationAssumptions`, `MeasuredParameter`, `CharacterizationResultExporter`).
   - `org.astra.core.security`: Defensive file and numerical bounds validators (`SecurePathValidator`, `NumericalBoundsValidator`).
 - **Dependencies**: SLF4J, JUnit 5. Zero GUI or network dependencies.
 
 ### 2. `astra-astronomy`
 - **Responsibilities**: Retrieval and parsing of authentic mission observations.
 - **Key Concepts**:
-  - Reading Kepler and TESS Target Pixel Files (TPF) and Light Curve Files (LCF) via `nom-tam-fits`.
-  - MAST API and NASA Exoplanet Archive TAP integration.
+  - Reading Kepler and TESS Target Pixel Files (TPF) and Light Curve Files (LCF) via `nom-tam-fits` (`FitsLightCurveReader`, `CsvLightCurveReader`).
+  - MAST API (`MastArchiveClient`) and hardened NASA Exoplanet Archive TAP integration (`NasaExoplanetTapClient`) with J2000 coordinate matching and anti-misidentification conflict verification.
   - Extraction of quality flags, Barycentric Julian Date timestamps, and Pre-search Data Conditioning (PDC-SAP) flux.
 - **Dependencies**: `astra-core`, `nom-tam-fits`, SLF4J.
 
