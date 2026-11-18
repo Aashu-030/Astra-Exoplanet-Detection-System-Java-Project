@@ -54,6 +54,7 @@ public class AstraDesktopApp extends Application {
             "Planet Characterization",
             "Modeling & Vetting",
             "Results & Export",
+            "Sky Vision",
             "Settings"
     );
 
@@ -73,6 +74,7 @@ public class AstraDesktopApp extends Application {
     private PlanetCharacterizationView planetCharacterizationView;
     private TransitModelingVettingView modelingVettingView;
     private ResultsExportView resultsExportView;
+    private SkyVisionView skyVisionView;
     private SettingsView settingsView;
 
     @Override
@@ -97,7 +99,10 @@ public class AstraDesktopApp extends Application {
         stage.show();
 
         state.addListener(this::refreshHeaderAndStepper);
-        selectWorkspace(0);
+        List<String> rawArgs = getParameters().getRaw();
+        boolean openSkyVision = rawArgs.contains("--sky-vision")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="));
+        selectWorkspace(openSkyVision ? 7 : 0);
 
         // Auto-load authentic Kepler-10 (KIC 11904151 Q2) observation if present
         Path kepler10Q2 = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits");
@@ -105,15 +110,55 @@ public class AstraDesktopApp extends Application {
             loadFits(kepler10Q2, true);
         }
 
-        List<String> rawArgs = getParameters().getRaw();
+        // Pre-load verified Kepler-11 wide DSS2 field in Sky Vision if present
+        Path skyVisionSample = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler11_field_dss2_red.fits");
+        if (Files.exists(skyVisionSample)) {
+            skyVisionView.loadAndAnalyzePath(skyVisionSample);
+        }
+
         boolean verifyAndExit = rawArgs.contains("--verify-and-exit")
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-and-exit="));
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-and-exit="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="));
         String screenshotDirArg = rawArgs.stream()
-                .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit="))
+                .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit=")
+                        || a.startsWith("--capture-skyvision="))
                 .findFirst().orElse(null);
 
         if (verifyAndExit || screenshotDirArg != null) {
-            runAutomatedVerification(scene, verifyAndExit, screenshotDirArg);
+            if (rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="))) {
+                String outFile = rawArgs.stream().filter(a -> a.startsWith("--capture-skyvision="))
+                        .findFirst().orElse("").substring("--capture-skyvision=".length());
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(6000);
+                        Platform.runLater(() -> {
+                            try {
+                                WritableImage snap = scene.snapshot(null);
+                                int w = (int) snap.getWidth();
+                                int h = (int) snap.getHeight();
+                                BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+                                PixelReader pr = snap.getPixelReader();
+                                for (int y = 0; y < h; y++) {
+                                    for (int x = 0; x < w; x++) {
+                                        bi.setRGB(x, y, pr.getArgb(x, y));
+                                    }
+                                }
+                                Path p = Path.of(outFile);
+                                Files.createDirectories(p.getParent());
+                                ImageIO.write(bi, "png", p.toFile());
+                                System.out.println("SKY_VISION_SCREENSHOT_SAVED: " + p);
+                            } catch (Exception ex) {
+                                ex.printStackTrace();
+                            } finally {
+                                Platform.exit();
+                            }
+                        });
+                    } catch (InterruptedException ignored) {
+                    }
+                }, "astra-skyvision-snap").start();
+            } else {
+                runAutomatedVerification(scene, verifyAndExit, screenshotDirArg);
+            }
         }
     }
 
@@ -144,11 +189,19 @@ public class AstraDesktopApp extends Application {
         planetCharacterizationView = new PlanetCharacterizationView(state, this::runModelingAndVetting, () -> selectWorkspace(5));
         modelingVettingView = new TransitModelingVettingView(state, this::runModelingAndVetting, () -> selectWorkspace(6));
         resultsExportView = new ResultsExportView(state, service, () -> primaryStage, this::setStatus);
+        skyVisionView = new SkyVisionView(
+                () -> primaryStage,
+                this::setStatus,
+                fitsPath -> {
+                    loadFits(fitsPath, true);
+                    selectWorkspace(1);
+                }
+        );
         settingsView = new SettingsView(state);
 
         views.addAll(List.of(
                 dashboardView, dataExplorerView, signalProcessingView, transitDetectionView,
-                planetCharacterizationView, modelingVettingView, resultsExportView, settingsView
+                planetCharacterizationView, modelingVettingView, resultsExportView, skyVisionView, settingsView
         ));
         contentHost.getChildren().addAll(views);
     }
@@ -196,7 +249,8 @@ public class AstraDesktopApp extends Application {
                 AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_EXPLORER,
                 AstraComponents.ICON_PREPROCESS, AstraComponents.ICON_DETECTION,
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_VETTING,
-                AstraComponents.ICON_EXPORT, AstraComponents.ICON_SETTINGS
+                AstraComponents.ICON_EXPORT, AstraComponents.ICON_DETECTION,
+                AstraComponents.ICON_SETTINGS
         };
 
         for (int i = 0; i < navLabels.size(); i++) {
@@ -214,7 +268,7 @@ public class AstraDesktopApp extends Application {
         Region vSpacer = new Region();
         VBox.setVgrow(vSpacer, Priority.ALWAYS);
 
-        Label verLbl = new Label("v1.0.0 | Phase 4E");
+        Label verLbl = new Label("v1.0.0 | Phase 4F");
         verLbl.getStyleClass().add("brand-subtitle");
         verLbl.setPadding(new Insets(0, 6, 0, 6));
         sidebar.getChildren().addAll(vSpacer, verLbl);

@@ -1,6 +1,19 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B, 4C, 4D & Phase 4E Completed
+## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B, 4C, 4D, 4E & Phase 4F Completed
+
+### Phase 4F: Sky Vision — Telescope Image Exoplanet Identification [COMPLETED]
+1. **Astrometric WCS Engine & Sky Vision Data Models (`astra-core`)**:
+   - Implemented `WcsSolution`, `SipDistortion`, `SkyCoordinate`, `PixelCoordinate`, `SkyFootprint`, `CatalogExoplanet`, `ExoplanetHostSystem`, and `SkyVisionAnalysisResult` supporting `TAN`, `TAN-SIP`, `SIN`, and `ARC` projections, full `CD` matrix rotation, and `RA = 0°/360°` wraparound.
+2. **Telescope Image Ingestion, Consent-Gated Plate Solving & Large-Scale Catalog Matching (`astra-astronomy`)**:
+   - Implemented `TelescopeImageReader` (2D FITS + bounded PNG/JPEG decoding with `100 MB` / `64 MP` / `16,384 px` limits and explicit rejection of Kepler/TESS light-curve tables), `FitsWcsExtractor`, consent-gated `AstrometryNetClient`, spatial `SkyVisionCatalogClient` (NASA Exoplanet Archive `pscomppars` TAP + local TSV cache), `SkyVisionService`, and `MastObservationFinder` for Kepler/K2/TESS light-curve handoff.
+3. **Interactive Sky Vision JavaFX Workspace (`astra-desktop`)**:
+   - Added `SkyVisionView` (9th workspace in `AstraDesktopApp`) with zoom/pan telescope viewer, live pixel + J2000 `(RA, Dec)` readout, RA/Dec grid overlay, decluttered selectable host markers, grouped planet detail cards, and NASA MAST light-curve integration.
+4. **Scientific Validation & Full Reactor Verification**:
+   - Validated against 3 real DSS2 Red FITS fields (`kepler10_dss2_red.fits`, `hatp7_dss2_red.fits`, `kepler11_field_dss2_red.fits` matching 31 host systems / 49 confirmed exoplanets) plus controlled edge-case fixtures (`docs/SKY_VISION_VALIDATION.md`, `docs/SKY_VISION_ARCHITECTURE.md`).
+   - `.\mvnw.cmd clean test install` passed across all 7 modules (**84 JUnit tests passed**, 0 failures, 0 errors, 0 skipped: `astra-core` 41, `astra-astronomy` 25, `astra-validation` 9, `astra-desktop` 1, `astra-cli` 8).
+
+---
 
 ### Phase 4E: Complete Professional UI/UX Overhaul [COMPLETED]
 1. **Dark-Mode Scientific Design System & Reusable UI Architecture (`astra-desktop`)**:

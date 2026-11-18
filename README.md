@@ -69,6 +69,8 @@ cd /d C:\astra
 * [False-Positive Vetting (Phase 4B)](docs/FALSE_POSITIVE_VETTING.md)
 * [Scientific Reliability & Validation (Phase 4C)](docs/SCIENTIFIC_RELIABILITY_REPORT.md)
 * [Phase 4 Integration & Verification Report (Phase 4D)](docs/PHASE4_INTEGRATION_REPORT.md)
+* [Sky Vision Architecture (Phase 4F)](docs/SKY_VISION_ARCHITECTURE.md)
+* [Sky Vision Validation Report (Phase 4F)](docs/SKY_VISION_VALIDATION.md)
 * [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md)
 * [Architectural Decision Records](docs/DECISIONS.md)
 * [Implementation Progress & Status](docs/PROGRESS.md)

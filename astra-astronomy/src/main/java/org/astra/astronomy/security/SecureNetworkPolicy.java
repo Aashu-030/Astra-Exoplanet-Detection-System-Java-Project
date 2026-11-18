@@ -13,13 +13,14 @@ import java.util.Set;
  */
 public final class SecureNetworkPolicy {
 
-    // Approved NASA hosts for MAST, Exoplanet Archive, and HEASARC data products
+    // Approved NASA hosts for MAST, Exoplanet Archive, HEASARC, and consented Astrometry.net plate solving
     private static final Set<String> ALLOWED_HOSTS = Set.of(
             "archive.stsci.edu",
             "mast.stsci.edu",
             "exoplanetarchive.ipac.caltech.edu",
             "heasarc.gsfc.nasa.gov",
-            "mastweb.stsci.edu"
+            "mastweb.stsci.edu",
+            "nova.astrometry.net"
     );
 
     public static final int DEFAULT_CONNECT_TIMEOUT_MS = 10_000;

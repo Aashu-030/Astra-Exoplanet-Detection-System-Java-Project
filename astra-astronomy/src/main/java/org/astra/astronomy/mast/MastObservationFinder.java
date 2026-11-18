@@ -1,0 +1,172 @@
+package org.astra.astronomy.mast;
+
+import org.astra.astronomy.security.SecureNetworkPolicy;
+import org.astra.core.security.SecurePathValidator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Queries the official NASA MAST CAOM API ({@code https://mast.stsci.edu/api/v0/invoke})
+ * for Kepler, K2, and TESS time-series light-curve observations around an exoplanet host star,
+ * and securely downloads compatible FITS light curves for ASTRA's Transit Detection pipeline.
+ */
+public class MastObservationFinder {
+
+    private static final Logger log = LoggerFactory.getLogger(MastObservationFinder.class);
+
+    public static final String MAST_INVOKE_ENDPOINT = "https://mast.stsci.edu/api/v0/invoke";
+    public static final String MAST_DOWNLOAD_ENDPOINT = "https://mast.stsci.edu/api/v0.1/Download/file?uri=";
+    private static final int MAX_JSON_BYTES = 2_000_000;
+
+    public record MastTimeSeriesObservation(
+            String obsCollection,
+            String obsId,
+            String targetName,
+            String dataUri,
+            String suggestedFileName
+    ) {
+        @Override
+        public String toString() {
+            return obsCollection + " | " + targetName + " | " + suggestedFileName;
+        }
+    }
+
+    private final HttpClient httpClient;
+
+    public MastObservationFinder() {
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(15))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    /**
+     * Searches MAST CAOM within {@code 0.008 deg (~28.8 arcsec)} of {@code (raDeg, decDeg)}
+     * for Kepler/K2/TESS {@code timeseries} FITS products.
+     */
+    public List<MastTimeSeriesObservation> findTimeSeriesObservations(double raDeg, double decDeg)
+            throws IOException, InterruptedException {
+        String requestJson = String.format(Locale.US,
+                "{\"service\":\"Mast.Caom.Cone\",\"params\":{\"ra\":%.6f,\"dec\":%.6f,\"radius\":0.008},"
+                        + "\"format\":\"json\",\"pagesize\":50,\"page\":1}",
+                raDeg, decDeg);
+        String body = "request=" + URLEncoder.encode(requestJson, StandardCharsets.UTF_8);
+
+        URI uri = SecureNetworkPolicy.validateTargetUri(URI.create(MAST_INVOKE_ENDPOINT));
+        HttpRequest req = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(25))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("User-Agent", "ASTRA-SkyVision/1.0")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+
+        HttpResponse<InputStream> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() != 200) {
+            throw new IOException("NASA MAST API returned HTTP " + resp.statusCode());
+        }
+        String json;
+        try (InputStream in = resp.body()) {
+            json = new String(in.readNBytes(MAX_JSON_BYTES), StandardCharsets.UTF_8);
+        }
+
+        List<MastTimeSeriesObservation> results = new ArrayList<>();
+        // Parse object blocks in "data": [ {...}, {...} ]
+        Matcher objMatcher = Pattern.compile("\\{[^{}]*\"obs_collection\"[^{}]*\\}").matcher(json);
+        while (objMatcher.find()) {
+            String obj = objMatcher.group();
+            String collection = extractField(obj, "obs_collection");
+            String prodType = extractField(obj, "dataproduct_type");
+            String dataUrl = extractField(obj, "dataURL");
+            String obsId = extractField(obj, "obs_id");
+            String target = extractField(obj, "target_name");
+
+            if (collection == null || dataUrl == null || prodType == null) {
+                continue;
+            }
+            if (!"timeseries".equalsIgnoreCase(prodType)) {
+                continue;
+            }
+            if (!("KEPLER".equalsIgnoreCase(collection) || "TESS".equalsIgnoreCase(collection) || "K2".equalsIgnoreCase(collection))) {
+                continue;
+            }
+            String lowerUrl = dataUrl.toLowerCase(Locale.ROOT);
+            if (!lowerUrl.endsWith(".fits") && !lowerUrl.endsWith(".fits.gz")) {
+                continue;
+            }
+            int slash = dataUrl.lastIndexOf('/');
+            String rawName = slash >= 0 ? dataUrl.substring(slash + 1) : (obsId + ".fits");
+            String safeName = SecurePathValidator.validateFileName(rawName, Set.of("fits", "gz"));
+            results.add(new MastTimeSeriesObservation(collection, obsId, target != null ? target : obsId, dataUrl, safeName));
+        }
+
+        log.info("MAST CAOM cone search at ({}, {}) found {} compatible time-series FITS products.", raDeg, decDeg, results.size());
+        return results;
+    }
+
+    /**
+     * Downloads a MAST {@code dataURI} product securely into {@code destinationDirectory}.
+     */
+    public Path downloadProduct(MastTimeSeriesObservation obs, Path destinationDirectory)
+            throws IOException, InterruptedException {
+        Files.createDirectories(destinationDirectory);
+        String safeFile = SecurePathValidator.validateFileName(obs.suggestedFileName(), Set.of("fits", "gz"));
+        Path destPath = SecurePathValidator.resolveSecureChild(destinationDirectory, safeFile);
+
+        String encodedUri = URLEncoder.encode(obs.dataUri(), StandardCharsets.UTF_8);
+        URI downloadUri = SecureNetworkPolicy.validateTargetUri(URI.create(MAST_DOWNLOAD_ENDPOINT + encodedUri));
+
+        HttpClient redirectSafeClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(15))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+
+        HttpRequest req = HttpRequest.newBuilder(downloadUri)
+                .timeout(Duration.ofSeconds(60))
+                .header("User-Agent", "ASTRA-SkyVision/1.0")
+                .GET()
+                .build();
+
+        HttpResponse<InputStream> resp = redirectSafeClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() == 301 || resp.statusCode() == 302 || resp.statusCode() == 303) {
+            String loc = resp.headers().firstValue("Location").orElseThrow(() ->
+                    new IOException("Redirect without Location header from MAST"));
+            URI next = SecureNetworkPolicy.validateRedirect(downloadUri, URI.create(loc));
+            resp = redirectSafeClient.send(
+                    HttpRequest.newBuilder(next).timeout(Duration.ofSeconds(60)).GET().build(),
+                    HttpResponse.BodyHandlers.ofInputStream());
+        }
+        if (resp.statusCode() != 200) {
+            throw new IOException("MAST download failed with HTTP " + resp.statusCode());
+        }
+
+        try (InputStream in = resp.body()) {
+            byte[] bytes = in.readNBytes((int) Math.min(Integer.MAX_VALUE, SecureNetworkPolicy.MAX_DOWNLOAD_BYTES));
+            Files.write(destPath, bytes);
+        }
+        log.info("Downloaded MAST time-series FITS to {}", destPath);
+        return destPath;
+    }
+
+    private static String extractField(String jsonObj, String field) {
+        Matcher m = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*\"([^\"]*)\"").matcher(jsonObj);
+        return m.find() ? m.group(1) : null;
+    }
+}

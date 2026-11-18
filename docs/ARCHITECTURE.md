@@ -43,6 +43,7 @@ ASTRA is engineered as a clean, multi-module Maven system. The modules are stric
   - `org.astra.core.bls`: Weighted Box-Least-Squares periodic transit search (`BoxLeastSquaresAnalyzer`, `BlsConfig`, `BlsPeriodogram`, `BlsCandidate`, `PhaseFolder`, `BlsResultExporter`).
   - `org.astra.core.characterization`: Research-grade planetary physical characterization & uncertainty propagation (`PlanetaryCharacterizationEngine`, `PlanetaryCharacterizationResult`, `StellarParameters`, `CatalogPlanetReference`, `CharacterizationAssumptions`, `MeasuredParameter`, `CharacterizationResultExporter`).
   - `org.astra.core.transit`: Limb-darkened physical transit light-curve modeling, finite-exposure telescope integration, and multi-start Gauss-Newton optimization (`LimbDarkenedTransitModel`, `TransitModelParameters`, `ExposureIntegrationConfig`, `PhysicalTransitFitter`, `TransitFitConfig`, `TransitFitResult`).
+  - `org.astra.core.skyvision`: Astrometric WCS projection (`TAN`, `TAN-SIP`, `SIN`, `ARC`), `SipDistortion`, `SkyFootprint`, `SkyCoordinate`, `PixelCoordinate`, and exoplanet-host grouping models (`ExoplanetHostSystem`, `CatalogExoplanet`, `SkyVisionAnalysisResult`).
   - `org.astra.core.security`: Defensive file and numerical bounds validators (`SecurePathValidator`, `NumericalBoundsValidator`).
 - **Dependencies**: SLF4J, JUnit 5. Zero GUI or network dependencies.
 
