@@ -237,6 +237,7 @@ public class PhysicalTransitFitter {
 
         List<String> warnings = new ArrayList<>();
         List<String> notes = new ArrayList<>();
+        warnings.add("FORMAL_UNCERTAINTIES_NOT_FULLY_CALIBRATED_LOCAL_FISHER_BOUND");
 
         boolean bWellConstrained = cov.sigmaB < 0.35;
         if (!bWellConstrained) {
@@ -265,6 +266,7 @@ public class PhysicalTransitFitter {
                 "Quadratic stellar limb darkening: u1=%.3f, u2=%.3f (%s).",
                 bestParams.limbDarkeningU1(), bestParams.limbDarkeningU2(), ldProv.getDescription()));
         notes.add("Circular orbit (e = 0) assumed for projected sky separation z(t) and inclination derivation.");
+        notes.add("Uncertainty Calibration Notice: Formal 1-sigma intervals are FORMAL / NOT FULLY CALIBRATED local Fisher-matrix (J^T W J) lower bounds (37.5% empirical coverage in Phase 4C simulations due to non-Gaussian parameter correlations) and should not be interpreted as complete 68% Bayesian credible intervals.");
 
         long elapsedMs = System.currentTimeMillis() - startMs;
         log.info("Physical transit fit on {} completed in {} ms ({} evals across {} starts): Rp/R*={} +/- {}, b={} +/- {}, a/R*={}, chi2_red={}",

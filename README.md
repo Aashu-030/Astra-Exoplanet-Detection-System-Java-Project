@@ -52,9 +52,10 @@ cd astra-cli
 ```
 
 ### 4. Launch Desktop Application (JavaFX)
-```bash
-cd astra-desktop
-..\mvnw.cmd javafx:run
+```cmd
+set JAVA_HOME=C:\Program Files\Java\jdk-27.0.1.0.3
+cd /d C:\astra
+.\mvnw.cmd javafx:run -pl astra-desktop
 ```
 
 ---
@@ -63,6 +64,11 @@ cd astra-desktop
 
 * [Architecture & System Design](docs/ARCHITECTURE.md)
 * [Scientific Methodology & Transit Physics](docs/SCIENTIFIC_METHODOLOGY.md)
+* [Planetary Characterization (Phase 4A)](docs/PLANETARY_CHARACTERIZATION.md)
+* [Limb-Darkened Transit Modeling (Phase 4B)](docs/TRANSIT_MODELING.md)
+* [False-Positive Vetting (Phase 4B)](docs/FALSE_POSITIVE_VETTING.md)
+* [Scientific Reliability & Validation (Phase 4C)](docs/SCIENTIFIC_RELIABILITY_REPORT.md)
+* [Phase 4 Integration & Verification Report (Phase 4D)](docs/PHASE4_INTEGRATION_REPORT.md)
 * [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md)
 * [Architectural Decision Records](docs/DECISIONS.md)
 * [Implementation Progress & Status](docs/PROGRESS.md)

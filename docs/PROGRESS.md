@@ -1,6 +1,18 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B & Phase 4C Completed
+## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B, 4C & Phase 4D Completed
+
+### Phase 4D: Complete Application Integration, Scientific Readiness & Interactive Launch [COMPLETED]
+1. **7-Workspace Integrated JavaFX Workstation (`AstraDesktopApp`)**:
+   - Reorganized into 7 coherent workspaces: **1. Dashboard & Import** (with quick-load buttons for `Kepler-10 b`, `HAT-P-7 b`, `TrES-2 b`), **2. Light Curve Explorer**, **3. Scientific Preprocessing**, **4. Transit Detection (BLS)**, **5. Planetary Characterization**, **6. Transit Modeling & Vetting**, and **7. Results & Export**.
+   - Added automatic downstream stale-state invalidation (`invalidateDownstreamResults()`) on dataset change or preprocessing re-run, plus `AtomicBoolean` duplicate-job guards (`blsRunning`, `fitRunning`).
+2. **Phase 4C Limitations Explicitly Addressed**:
+   - Added `FORMAL_UNCERTAINTIES_NOT_FULLY_CALIBRATED_LOCAL_FISHER_BOUND` warning flag and explanatory calibration note in `PhysicalTransitFitter` / `TransitFitResult`.
+   - Explicitly documented the incomplete `batman-package` comparison (missing Python 3.14 Windows wheel) while preserving the Python/NumPy 4,001-node Simpson reference results.
+3. **Documentation & Verification**:
+   - Created `docs/PHASE4_INTEGRATION_REPORT.md` and updated `README.md`.
+
+---
 
 ### Phase 4C: Scientific Reliability, Independent Validation & Robustness [COMPLETED]
 1. **1,000-Trial Null False-Alarm Calibration**:

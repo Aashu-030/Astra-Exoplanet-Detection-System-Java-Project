@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class AstraDesktopApp extends Application {
 
-    public static final String TITLE = "ASTRA — Astronomical Signal & Transit Research Analyzer (Phase 4B Transit Modeling & Vetting Workbench)";
+    public static final String TITLE = "ASTRA — Astronomical Signal & Transit Research Analyzer (Phase 4 Integrated Scientific Workbench)";
 
     private AstronomicalDataSet currentDataset;
     private PreprocessedLightCurve currentResult;
@@ -51,6 +51,9 @@ public class AstraDesktopApp extends Application {
     private final NasaExoplanetTapClient tapClient = new NasaExoplanetTapClient();
     private final AtomicBoolean blsCancelFlag = new AtomicBoolean(false);
     private final AtomicBoolean fitCancelFlag = new AtomicBoolean(false);
+    private final AtomicBoolean blsRunning = new AtomicBoolean(false);
+    private final AtomicBoolean fitRunning = new AtomicBoolean(false);
+    private Stage primaryStageRef;
 
     // Preprocessing Charts
     private NumberAxis rawXAxis, rawYAxis;
@@ -104,15 +107,19 @@ public class AstraDesktopApp extends Application {
     private ProgressBar fitProgressBar;
 
     // Text Reports
+    private TextArea dashboardSummaryArea;
     private TextArea reportArea;
     private TextArea blsDiagnosticsArea;
     private TextArea characterizationReportArea;
     private TextArea vettingReportArea;
+    private TextArea exportLogArea;
     private Label statusBanner;
     private TabPane centerTabs;
+    private TabPane lightCurveExplorerTabs;
 
     @Override
     public void start(Stage primaryStage) {
+        this.primaryStageRef = primaryStage;
         primaryStage.setTitle(TITLE);
 
         BorderPane root = new BorderPane();
@@ -521,10 +528,14 @@ public class AstraDesktopApp extends Application {
         // SplitPane combining Phase-Folded Overlay (top) and Residual Chart (bottom)
         javafx.scene.control.SplitPane phaseAndResidualSplit = new javafx.scene.control.SplitPane(phaseFoldedChart, residualChart);
         phaseAndResidualSplit.setOrientation(javafx.geometry.Orientation.VERTICAL);
-        phaseAndResidualSplit.setDividerPositions(0.68);
+        phaseAndResidualSplit.setDividerPositions(0.66);
         phaseAndResidualSplit.setStyle("-fx-background-color: #0f172a;");
 
         // Reports
+        dashboardSummaryArea = new TextArea("No dataset loaded yet. Use 'Load FITS', 'Load CSV', or quick-load a NASA Kepler target below.");
+        dashboardSummaryArea.setEditable(false);
+        dashboardSummaryArea.setStyle("-fx-control-inner-background: #0f172a; -fx-text-fill: #e2e8f0; -fx-font-family: Consolas; -fx-font-size: 12px;");
+
         reportArea = new TextArea();
         reportArea.setEditable(false);
         reportArea.setStyle("-fx-control-inner-background: #0f172a; -fx-text-fill: #38bdf8; -fx-font-family: Consolas; -fx-font-size: 12px;");
@@ -541,18 +552,135 @@ public class AstraDesktopApp extends Application {
         vettingReportArea.setEditable(false);
         vettingReportArea.setStyle("-fx-control-inner-background: #0f172a; -fx-text-fill: #34d399; -fx-font-family: Consolas; -fx-font-size: 12px;");
 
-        Tab tabBlsPgram = new Tab("1. BLS Periodogram", blsPeriodogramChart);
-        Tab tabPhaseFold = new Tab("2. Phase-Folded Models & Residuals", phaseAndResidualSplit);
-        Tab tabVetting = new Tab("3. Transit Modeling & Vetting (4B)", vettingReportArea);
-        Tab tabCharReport = new Tab("4. Planetary Characterization (4A/4B)", characterizationReportArea);
-        Tab tabBlsReport = new Tab("5. BLS Candidates & Events", blsDiagnosticsArea);
-        Tab tabNorm = new Tab("6. Normalized + Trend", normChart);
-        Tab tabDet = new Tab("7. Detrended Light Curve", detChart);
-        Tab tabRaw = new Tab("8. Raw Flux", rawChart);
-        Tab tabPrepReport = new Tab("9. Preprocessing Report", reportArea);
+        exportLogArea = new TextArea("Ready to export scientific tables and JSON provenance reports.\n");
+        exportLogArea.setEditable(false);
+        exportLogArea.setStyle("-fx-control-inner-background: #0f172a; -fx-text-fill: #94a3b8; -fx-font-family: Consolas; -fx-font-size: 12px;");
 
-        tabs.getTabs().addAll(tabBlsPgram, tabPhaseFold, tabVetting, tabCharReport, tabBlsReport, tabNorm, tabDet, tabRaw, tabPrepReport);
+        // Workspace 1: Dashboard & Data Import
+        VBox dashboardPane = buildDashboardWorkspace();
+
+        // Workspace 2: Light Curve Explorer (Raw, Normalized+Trend, Detrended)
+        lightCurveExplorerTabs = new TabPane();
+        lightCurveExplorerTabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        lightCurveExplorerTabs.getTabs().addAll(
+                new Tab("Detrended Light Curve", detChart),
+                new Tab("Normalized + Trend", normChart),
+                new Tab("Raw Calibrated Flux", rawChart)
+        );
+
+        // Workspace 4: Transit Detection (BLS Periodogram + Candidate Report)
+        SplitPane blsSplit = new SplitPane(blsPeriodogramChart, blsDiagnosticsArea);
+        blsSplit.setOrientation(javafx.geometry.Orientation.VERTICAL);
+        blsSplit.setDividerPositions(0.58);
+        blsSplit.setStyle("-fx-background-color: #0f172a;");
+
+        // Workspace 6: Transit Modeling & Vetting (Phase-Folded + Residuals | Vetting Diagnostics)
+        SplitPane modelingAndVettingSplit = new SplitPane(phaseAndResidualSplit, vettingReportArea);
+        modelingAndVettingSplit.setOrientation(javafx.geometry.Orientation.HORIZONTAL);
+        modelingAndVettingSplit.setDividerPositions(0.55);
+        modelingAndVettingSplit.setStyle("-fx-background-color: #0f172a;");
+
+        // Workspace 7: Results & Export
+        VBox exportPane = buildExportWorkspace();
+
+        Tab tabDashboard = new Tab("1. Dashboard & Import", dashboardPane);
+        Tab tabExplorer = new Tab("2. Light Curve Explorer", lightCurveExplorerTabs);
+        Tab tabPrep = new Tab("3. Scientific Preprocessing", reportArea);
+        Tab tabBls = new Tab("4. Transit Detection (BLS)", blsSplit);
+        Tab tabChar = new Tab("5. Planetary Characterization", characterizationReportArea);
+        Tab tabVet = new Tab("6. Transit Modeling & Vetting", modelingAndVettingSplit);
+        Tab tabExport = new Tab("7. Results & Export", exportPane);
+
+        tabs.getTabs().addAll(tabDashboard, tabExplorer, tabPrep, tabBls, tabChar, tabVet, tabExport);
         return tabs;
+    }
+
+    private VBox buildDashboardWorkspace() {
+        VBox pane = new VBox(10);
+        pane.setPadding(new Insets(14));
+        pane.setStyle("-fx-background-color: #0f172a;");
+
+        Label header = new Label("ASTRA Scientific Workstation — Data Import & Pipeline Overview");
+        header.setStyle("-fx-text-fill: #f8fafc; -fx-font-size: 16px; -fx-font-weight: bold;");
+
+        HBox quickLoadBar = new HBox(8);
+        quickLoadBar.setAlignment(Pos.CENTER_LEFT);
+        Label qlLabel = new Label("Quick-Load NASA Kepler FITS:");
+        qlLabel.setStyle("-fx-text-fill: #94a3b8; -fx-font-size: 12px;");
+
+        Button k10Btn = new Button("Kepler-10 b (KIC 11904151 Q2)");
+        k10Btn.setStyle("-fx-background-color: #1d4ed8; -fx-text-fill: white; -fx-font-weight: bold;");
+        k10Btn.setOnAction(e -> loadFitsFileAsync(
+                Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits"), true));
+
+        Button hatp7Btn = new Button("HAT-P-7 b (KIC 10666592 Q0)");
+        hatp7Btn.setStyle("-fx-background-color: #0f766e; -fx-text-fill: white; -fx-font-weight: bold;");
+        hatp7Btn.setOnAction(e -> loadFitsFileAsync(
+                Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr010666592-2009131105131_llc.fits"), true));
+
+        Button tres2Btn = new Button("TrES-2 b (KIC 11446443 Q0)");
+        tres2Btn.setStyle("-fx-background-color: #7c3aed; -fx-text-fill: white; -fx-font-weight: bold;");
+        tres2Btn.setOnAction(e -> loadFitsFileAsync(
+                Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011446443-2009131105131_llc.fits"), true));
+
+        quickLoadBar.getChildren().addAll(qlLabel, k10Btn, hatp7Btn, tres2Btn);
+        VBox.setVgrow(dashboardSummaryArea, Priority.ALWAYS);
+        pane.getChildren().addAll(header, quickLoadBar, dashboardSummaryArea);
+        return pane;
+    }
+
+    private VBox buildExportWorkspace() {
+        VBox pane = new VBox(10);
+        pane.setPadding(new Insets(14));
+        pane.setStyle("-fx-background-color: #0f172a;");
+
+        Label header = new Label("Scientific Results & Provenance-Tagged Export Hub");
+        header.setStyle("-fx-text-fill: #f8fafc; -fx-font-size: 16px; -fx-font-weight: bold;");
+
+        HBox row1 = new HBox(8);
+        Button expPrep = new Button("Export Preprocessed CSV");
+        expPrep.setStyle("-fx-background-color: #475569; -fx-text-fill: white;");
+        expPrep.setOnAction(e -> chooseSaveAndRun("astra_preprocessed.csv", this::exportProcessedAsync));
+
+        Button expBlsJson = new Button("Export BLS Candidates JSON");
+        expBlsJson.setStyle("-fx-background-color: #7c3aed; -fx-text-fill: white;");
+        expBlsJson.setOnAction(e -> chooseSaveAndRun("astra_bls_candidates.json", this::exportBlsJsonAsync));
+
+        Button expBlsCsv = new Button("Export BLS Periodogram CSV");
+        expBlsCsv.setStyle("-fx-background-color: #0284c7; -fx-text-fill: white;");
+        expBlsCsv.setOnAction(e -> chooseSaveAndRun("astra_bls_periodogram.csv", this::exportBlsPeriodogramCsvAsync));
+        row1.getChildren().addAll(expPrep, expBlsJson, expBlsCsv);
+
+        HBox row2 = new HBox(8);
+        Button expCharJson = new Button("Export Characterization JSON");
+        expCharJson.setStyle("-fx-background-color: #d97706; -fx-text-fill: white;");
+        expCharJson.setOnAction(e -> chooseSaveAndRun("astra_planetary_characterization.json", this::exportCharacterizationJsonAsync));
+
+        Button expCharCsv = new Button("Export Characterization CSV");
+        expCharCsv.setStyle("-fx-background-color: #b45309; -fx-text-fill: white;");
+        expCharCsv.setOnAction(e -> chooseSaveAndRun("astra_planetary_characterization.csv", this::exportCharacterizationCsvAsync));
+
+        Button expVetJson = new Button("Export Phase 4B Vetting JSON");
+        expVetJson.setStyle("-fx-background-color: #e11d48; -fx-text-fill: white;");
+        expVetJson.setOnAction(e -> chooseSaveAndRun("astra_phase4b_vetting.json", this::exportVettingJsonAsync));
+
+        Button expResCsv = new Button("Export Phase-Window Residuals CSV");
+        expResCsv.setStyle("-fx-background-color: #059669; -fx-text-fill: white;");
+        expResCsv.setOnAction(e -> chooseSaveAndRun("astra_phase4b_residuals.csv", this::exportPhaseWindowCsvAsync));
+        row2.getChildren().addAll(expCharJson, expCharCsv, expVetJson, expResCsv);
+
+        VBox.setVgrow(exportLogArea, Priority.ALWAYS);
+        pane.getChildren().addAll(header, row1, row2, exportLogArea);
+        return pane;
+    }
+
+    private void chooseSaveAndRun(String defaultFileName, java.util.function.Consumer<Path> exporter) {
+        FileChooser chooser = new FileChooser();
+        chooser.setInitialFileName(defaultFileName);
+        File f = chooser.showSaveDialog(primaryStageRef);
+        if (f != null) {
+            exporter.accept(f.toPath());
+        }
     }
 
     private LineChart<Number, Number> createStyledChart(String title, NumberAxis xAxis, NumberAxis yAxis) {
@@ -569,8 +697,29 @@ public class AstraDesktopApp extends Application {
         return chart;
     }
 
+    private void invalidateDownstreamResults() {
+        blsCancelFlag.set(true);
+        fitCancelFlag.set(true);
+        currentPeriodogram = null;
+        currentCharacterization = null;
+        currentPhysicalCharacterization = null;
+        currentPhysicalFit = null;
+        currentVettingReport = null;
+        blsPeriodogramChart.getData().clear();
+        phaseFoldedChart.getData().clear();
+        residualChart.getData().clear();
+        candidateSelector.getItems().clear();
+        transitEventSelector.getItems().clear();
+        blsDiagnosticsArea.clear();
+        characterizationReportArea.clear();
+        vettingReportArea.clear();
+        blsProgressBar.setProgress(0.0);
+        fitProgressBar.setProgress(0.0);
+    }
+
     private void loadFitsFileAsync(Path fitsPath, boolean autoRunBls) {
         statusBanner.setText("Loading FITS observation in background: " + fitsPath.getFileName() + " ...");
+        Platform.runLater(this::invalidateDownstreamResults);
         new Thread(() -> {
             try {
                 FitsLightCurveReader reader = new FitsLightCurveReader();
@@ -585,6 +734,7 @@ public class AstraDesktopApp extends Application {
 
     private void loadCsvFileAsync(Path csvPath) {
         statusBanner.setText("Loading CSV observation in background: " + csvPath.getFileName() + " ...");
+        Platform.runLater(this::invalidateDownstreamResults);
         new Thread(() -> {
             try {
                 CsvLightCurveReader reader = new CsvLightCurveReader();
@@ -599,6 +749,7 @@ public class AstraDesktopApp extends Application {
 
     private void rerunPreprocessingAsync(boolean autoRunBls) {
         if (currentDataset == null) return;
+        invalidateDownstreamResults();
         final PreprocessingConfig cfg;
         try {
             cfg = new PreprocessingConfig(
@@ -712,11 +863,36 @@ public class AstraDesktopApp extends Application {
                 stats.segmentCount(), stats.medianCadenceDays(), stats.medianCadenceDays() * 1440.0));
         sb.append(String.format(Locale.US, "Point-to-Point Scatter:  %.2f ppm\n", stats.pointToPointSigmaPpm()));
         reportArea.setText(sb.toString());
+
+        StringBuilder dash = new StringBuilder();
+        dash.append("=== ASTRA TARGET & OBSERVATION SUMMARY ===\n");
+        dash.append(String.format(Locale.US, "Target Identifier    : %s (%s)\n", meta.targetId(), meta.mission().getDisplayName()));
+        dash.append(String.format(Locale.US, "Source File          : %s\n", ds.getSourceOrigin()));
+        dash.append(String.format(Locale.US, "J2000 Coordinates    : RA = %.5f deg, Dec = %.5f deg | Mag = %.2f\n",
+                meta.raDegrees(), meta.decDegrees(), meta.keplerOrTessMag()));
+        dash.append(String.format(Locale.US, "Time System          : %s (%s, BJDREFI=%.1f, BJDREFF=%.6f)\n",
+                meta.timeStandard(), meta.timeSys(), meta.bjdRefI(), meta.bjdRefF()));
+        dash.append(String.format(Locale.US, "Observation Span     : %.6f .. %.6f BJD (%.3f days)\n",
+                meta.startTimeBjd(), meta.endTimeBjd(), meta.endTimeBjd() - meta.startTimeBjd()));
+        dash.append(String.format(Locale.US, "Active Exposure Time : %.2f s (%.2f min) | Cadence Spacing = %.2f s (%.2f min)\n",
+                meta.exposureDurationSeconds(), meta.exposureDurationMinutes(),
+                meta.medianCadenceSpacingSeconds(), meta.medianCadenceSpacingMinutes()));
+        dash.append(String.format(Locale.US, "Aperture Crowding    : CROWDSAP = %.4f (Third-light dilution L_3 = %.4f)\n",
+                meta.crowdingFraction(), meta.estimatedThirdLightDilution()));
+        dash.append(String.format(Locale.US, "Clean / Raw Epochs   : %d / %d valid (%d quality-filtered, %d post-mask outliers, p2p scatter = %.2f ppm)\n\n",
+                stats.validEpochCount(), meta.totalFrames(), meta.totalFrames() - stats.inputEpochCount(),
+                stats.rejectedOutlierCount(), stats.pointToPointSigmaPpm()));
+        dash.append("Workflow Status: [1] Data Imported -> [2] Preprocessed -> [3] Ready for BLS Search & Physical Modeling/Vetting.");
+        dashboardSummaryArea.setText(dash.toString());
     }
 
     private void runBlsSearchAsync() {
         if (currentResult == null) {
             statusBanner.setText("Load and preprocess a light curve first.");
+            return;
+        }
+        if (!blsRunning.compareAndSet(false, true)) {
+            statusBanner.setText("A BLS transit search is already running. Wait or click Cancel.");
             return;
         }
 
@@ -738,6 +914,7 @@ public class AstraDesktopApp extends Application {
                     d.workerThreads()
             );
         } catch (Exception ex) {
+            blsRunning.set(false);
             statusBanner.setText("Invalid BLS search parameter: " + ex.getMessage());
             return;
         }
@@ -766,6 +943,8 @@ public class AstraDesktopApp extends Application {
                 });
             } catch (Exception ex) {
                 Platform.runLater(() -> statusBanner.setText("BLS Search Error: " + ex.getMessage()));
+            } finally {
+                blsRunning.set(false);
             }
         }, "astra-bls-coordinator").start();
     }
@@ -910,7 +1089,8 @@ public class AstraDesktopApp extends Application {
             int endIdx = sel.indexOf(" (", atIdx);
             double midBjd = Double.parseDouble(sel.substring(atIdx, endIdx).trim());
             setXAxisBounds(midBjd - 0.35, midBjd + 0.35);
-            centerTabs.getSelectionModel().select(6); // Switch to Detrended Light Curve tab zoomed on transit
+            centerTabs.getSelectionModel().select(1); // Switch to Light Curve Explorer workspace
+            lightCurveExplorerTabs.getSelectionModel().select(0); // Detrended Light Curve sub-tab
         } catch (Exception ignored) {
         }
     }
@@ -1012,6 +1192,10 @@ public class AstraDesktopApp extends Application {
             statusBanner.setText("Run BLS Transit Search first before fitting and characterizing a candidate.");
             return;
         }
+        if (!fitRunning.compareAndSet(false, true)) {
+            statusBanner.setText("A physical transit fit & vetting job is already running. Wait or click Cancel Fit.");
+            return;
+        }
         int idx = Math.max(0, candidateSelector.getSelectionModel().getSelectedIndex());
         BlsCandidate cand = currentPeriodogram.getCandidates().get(idx);
         ObservationMetadata meta = currentDataset.getMetadata();
@@ -1045,6 +1229,7 @@ public class AstraDesktopApp extends Application {
                 heatRegime = "Uniform Global 4pi Redistribution (f = 1/4 = 0.25)";
             }
         } catch (Exception ex) {
+            fitRunning.set(false);
             statusBanner.setText("Invalid physical model parameter: " + ex.getMessage());
             return;
         }
@@ -1111,6 +1296,8 @@ public class AstraDesktopApp extends Application {
                 });
             } catch (Exception ex) {
                 Platform.runLater(() -> statusBanner.setText("Physical Modeling/Vetting Error: " + ex.getMessage()));
+            } finally {
+                fitRunning.set(false);
             }
         }, "astra-characterization-worker").start();
     }
@@ -1355,11 +1542,25 @@ public class AstraDesktopApp extends Application {
         new Thread(() -> {
             try {
                 CharacterizationResultExporter.exportJson(ch, outPath);
-                Platform.runLater(() -> statusBanner.setText("Exported planetary characterization JSON: " + outPath.toAbsolutePath()));
+                Platform.runLater(() -> logExportSuccess("Exported planetary characterization JSON: " + outPath.toAbsolutePath()));
             } catch (Exception ex) {
                 Platform.runLater(() -> statusBanner.setText("Export Error: " + ex.getMessage()));
             }
         }, "astra-char-json-exporter").start();
+    }
+
+    private void exportCharacterizationCsvAsync(Path outPath) {
+        PlanetaryCharacterizationResult ch = currentPhysicalCharacterization != null
+                ? currentPhysicalCharacterization : currentCharacterization;
+        if (ch == null) return;
+        new Thread(() -> {
+            try {
+                CharacterizationResultExporter.exportCsv(ch, outPath);
+                Platform.runLater(() -> logExportSuccess("Exported planetary characterization CSV: " + outPath.toAbsolutePath()));
+            } catch (Exception ex) {
+                Platform.runLater(() -> statusBanner.setText("Export Error: " + ex.getMessage()));
+            }
+        }, "astra-char-csv-exporter").start();
     }
 
     private void exportVettingJsonAsync(Path outPath) {
@@ -1371,11 +1572,31 @@ public class AstraDesktopApp extends Application {
         new Thread(() -> {
             try {
                 TransitVettingExporter.exportJson(fit, box, phys, vet, outPath);
-                Platform.runLater(() -> statusBanner.setText("Exported Phase 4B Vetting JSON: " + outPath.toAbsolutePath()));
+                Platform.runLater(() -> logExportSuccess("Exported Phase 4B Vetting JSON: " + outPath.toAbsolutePath()));
             } catch (Exception ex) {
                 Platform.runLater(() -> statusBanner.setText("Export Error: " + ex.getMessage()));
             }
         }, "astra-vetting-json-exporter").start();
+    }
+
+    private void exportPhaseWindowCsvAsync(Path outPath) {
+        TransitFitResult fit = currentPhysicalFit;
+        if (fit == null) return;
+        new Thread(() -> {
+            try {
+                TransitVettingExporter.exportPhaseWindowCsv(fit, outPath);
+                Platform.runLater(() -> logExportSuccess("Exported Phase 4B Phase-Window Residuals CSV: " + outPath.toAbsolutePath()));
+            } catch (Exception ex) {
+                Platform.runLater(() -> statusBanner.setText("Export Error: " + ex.getMessage()));
+            }
+        }, "astra-residuals-csv-exporter").start();
+    }
+
+    private void logExportSuccess(String message) {
+        statusBanner.setText(message);
+        if (exportLogArea != null) {
+            exportLogArea.appendText("[" + java.time.Instant.now() + "] " + message + "\n");
+        }
     }
 
     public static void main(String[] args) {
