@@ -85,6 +85,59 @@ class SkyVisionValidationTest {
     }
 
     @Test
+    void unfamiliarFieldTrappist1AndKepler90AndRotatedK218AndEmptyPole() throws Exception {
+        // 1. Unfamiliar 7-planet system: TRAPPIST-1
+        TelescopeImageData trappistImg = service.loadImage(Path.of("src/test/resources/skyvision/trappist1_dss2_red.fits"));
+        assertTrue(trappistImg.hasValidWcs());
+        SkyVisionAnalysisResult trappistRes = service.identifyExoplanetsInImage(trappistImg, 0.02, false);
+        ExoplanetHostSystem trappist1 = trappistRes.matchedSystems().stream()
+                .filter(s -> "TRAPPIST-1".equalsIgnoreCase(s.hostName()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("TRAPPIST-1 not matched in DSS2 field"));
+        assertTrue(trappist1.inImageBounds());
+        assertEquals(7, trappist1.planetCount(), "TRAPPIST-1 must group all 7 confirmed planets (b-h)");
+
+        // Astropy WCS cross-check on TRAPPIST-1 (0,0) and (255.5, 255.5)
+        var tSky0 = trappistImg.wcsSolution().pixelToSky(0.0, 0.0);
+        double sep0Arcsec = org.astra.core.skyvision.WcsSolution.angularSeparationArcsec(
+                tSky0.raDeg(), tSky0.decDeg(), 346.82245376, -5.24048699);
+        assertTrue(sep0Arcsec < 0.01, "Astropy vs Java WCS discrepancy at (0,0) = " + sep0Arcsec + " arcsec");
+
+        // 2. Multi-system wide field: Kepler-90 (8-planet system + surrounding hosts)
+        TelescopeImageData k90Img = service.loadImage(Path.of("src/test/resources/skyvision/kepler90_field_dss2_red.fits"));
+        SkyVisionAnalysisResult k90Res = service.identifyExoplanetsInImage(k90Img, 0.02, false);
+        assertTrue(k90Res.matchedSystems().size() >= 10,
+                "1.5-deg Kepler-90 field should contain >= 10 host systems, found " + k90Res.matchedSystems().size());
+        ExoplanetHostSystem kepler90 = k90Res.matchedSystems().stream()
+                .filter(s -> "Kepler-90".equalsIgnoreCase(s.hostName())
+                        || "KOI-351".equalsIgnoreCase(s.hostName()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Kepler-90 / KOI-351 not matched in wide field; count="
+                        + k90Res.matchedSystems().size() + " hosts="
+                        + k90Res.matchedSystems().stream().map(ExoplanetHostSystem::hostName).limit(15).toList()));
+        assertEquals(8, kepler90.planetCount(), "Kepler-90 must group all 8 confirmed planets (b-i)");
+
+        // 3. Rotated (35 deg) real DSS2 field: K2-18
+        TelescopeImageData rotImg = service.loadImage(Path.of("src/test/resources/skyvision/k2_18_rotated_dss2_red.fits"));
+        var rotSky0 = rotImg.wcsSolution().pixelToSky(0.0, 0.0);
+        double rotSepArcsec = org.astra.core.skyvision.WcsSolution.angularSeparationArcsec(
+                rotSky0.raDeg(), rotSky0.decDeg(), 172.91033436, 7.52710685);
+        assertTrue(rotSepArcsec < 0.01, "Astropy vs Java rotated WCS discrepancy = " + rotSepArcsec + " arcsec");
+        SkyVisionAnalysisResult rotRes = service.identifyExoplanetsInImage(rotImg, 0.02, false);
+        assertTrue(rotRes.matchedSystems().stream().anyMatch(s -> "K2-18".equalsIgnoreCase(s.hostName()) && s.inImageBounds()),
+                "K2-18 must be matched inside 35-deg rotated DSS2 field");
+
+        // 4. Real empty sky region near South Celestial Pole
+        TelescopeImageData poleImg = service.loadImage(Path.of("src/test/resources/skyvision/empty_south_pole_dss2_red.fits"));
+        var poleSky0 = poleImg.wcsSolution().pixelToSky(0.0, 0.0);
+        double poleSepArcsec = org.astra.core.skyvision.WcsSolution.angularSeparationArcsec(
+                poleSky0.raDeg(), poleSky0.decDeg(), 281.01384192, -89.87350369);
+        assertTrue(poleSepArcsec < 0.01, "Astropy vs Java South Pole WCS discrepancy = " + poleSepArcsec + " arcsec");
+        SkyVisionAnalysisResult poleRes = service.identifyExoplanetsInImage(poleImg, 0.0, false);
+        assertTrue(poleRes.matchedSystems().isEmpty(), "Real South Celestial Pole field should have 0 exoplanet hosts");
+    }
+
+    @Test
     void emptyRegionReturnsHonestEmptyMatches() throws Exception {
         // Synthetic FITS centered at South Celestial Pole (RA=0, Dec=-89.95, tiny 0.05 deg FOV)
         Path emptyFits = createSyntheticFits(tempDir.resolve("empty_pole.fits"), 128, 128, 0.0, -89.95, 1.0 / 3600.0, true);

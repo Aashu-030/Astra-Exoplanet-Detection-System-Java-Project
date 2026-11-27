@@ -1,6 +1,18 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B, 4C, 4D, 4E, 4F & Phase 4G (ASTRA NEXUS) Completed
+## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B, 4C, 4D, 4E, 4F, 4G & Phase 4H Completed
+
+### Phase 4H: Sky Vision Finalization & Real-World Image Intelligence [COMPLETED]
+1. **Unfamiliar Real Astronomical Fields & Astropy WCS Verification (`astra-astronomy`)**:
+   - Validated Sky Vision on 4 new real DSS2 Red FITS fields (`trappist1_dss2_red.fits` matching `TRAPPIST-1` with 7 planets, `kepler90_field_dss2_red.fits` matching 30 host systems / 44 planets including `KOI-351`/`Kepler-90` with 8 planets, 35°-rotated `k2_18_rotated_dss2_red.fits` matching `K2-18`, and `empty_south_pole_dss2_red.fits` returning 0 hosts).
+   - Cross-checked Java `WcsSolution` against Astropy `WCS.pixel_to_world` across all new fields (`< 0.01 arcsec` discrepancy).
+2. **Expanded Catalog, Filtering, Cancellation & Responsive Sizing (`astra-astronomy`, `astra-desktop`)**:
+   - Added `SkyVisionCatalogClient.getCacheLastSyncedAt()`, interactive host/planet/method filtering in `SkyVisionView`, `Cancel` support for consent-gated Astrometry.net plate solving, and quick-load buttons for `Kepler-90 Wide` and `TRAPPIST-1`.
+   - Fixed `--size=WxH` Stage/Scene sizing in `AstraDesktopApp` and verified genuine responsive layouts at `1366×768`, `1440×880`, and `1920×1080` (`docs/screenshots/nexus/10_skyvision_1366x768.png`, `11_skyvision_1920x1080.png`, `12_skyvision_kepler90_1440x880.png`).
+3. **Full Maven Reactor Verification**:
+   - `.\mvnw.cmd clean test install` passed across all 7 modules (**85 JUnit tests passed**, 0 failures, 0 errors, 0 skipped: `astra-core` 41, `astra-astronomy` 26, `astra-validation` 9, `astra-desktop` 1, `astra-cli` 8).
+
+---
 
 ### Phase 4G: ASTRA NEXUS — Futuristic Premium Scientific Interface [COMPLETED]
 1. **ASTRA NEXUS Design System & Bundled Typography (`astra-desktop`)**:

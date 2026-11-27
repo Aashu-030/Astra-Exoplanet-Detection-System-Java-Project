@@ -85,8 +85,8 @@ public class AstraDesktopApp extends Application {
     public void start(Stage stage) {
         this.primaryStage = stage;
         stage.setTitle(TITLE);
-        stage.setMinWidth(1200);
-        stage.setMinHeight(720);
+        stage.setMinWidth(1024);
+        stage.setMinHeight(680);
 
         loadNexusFonts();
         initViews();
@@ -95,15 +95,25 @@ public class AstraDesktopApp extends Application {
         root.setLeft(buildSidebar());
         root.setCenter(buildMainShell());
 
-        List<String> rawArgs = getParameters().getRaw();
-        double sceneW = parseArgDouble(rawArgs, "--width=", 1440);
-        double sceneH = parseArgDouble(rawArgs, "--height=", 880);
+        List<String> rawArgs = new ArrayList<>();
+        for (String a : getParameters().getRaw()) {
+            for (String part : a.split(",")) {
+                if (!part.isBlank()) {
+                    rawArgs.add(part.trim());
+                }
+            }
+        }
+        double[] dims = parseSizeArgs(rawArgs, 1440, 880);
+        double sceneW = dims[0];
+        double sceneH = dims[1];
         Scene scene = new Scene(root, sceneW, sceneH);
         var cssUrl = getClass().getResource("/css/astra-dark.css");
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
         }
         stage.setScene(scene);
+        stage.setWidth(sceneW);
+        stage.setHeight(sceneH);
         stage.show();
 
         state.addListener(this::refreshHeaderAndStepper);
@@ -118,8 +128,11 @@ public class AstraDesktopApp extends Application {
             loadFits(kepler10Q2, true);
         }
 
-        // Pre-load verified Kepler-11 wide DSS2 field in Sky Vision if present
-        Path skyVisionSample = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler11_field_dss2_red.fits");
+        // Pre-load verified Kepler-90 wide DSS2 field (newly tested Phase 4H field) in Sky Vision
+        Path skyVisionSample = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler90_field_dss2_red.fits");
+        if (!Files.exists(skyVisionSample)) {
+            skyVisionSample = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler11_field_dss2_red.fits");
+        }
         if (Files.exists(skyVisionSample)) {
             skyVisionView.loadAndAnalyzePath(skyVisionSample);
         }
@@ -154,7 +167,9 @@ public class AstraDesktopApp extends Application {
                                 Path p = Path.of(outFile);
                                 Files.createDirectories(p.getParent());
                                 ImageIO.write(bi, "png", p.toFile());
-                                System.out.println("SKY_VISION_SCREENSHOT_SAVED: " + p);
+                                System.out.println("SKY_VISION_SCREENSHOT_SAVED: " + p
+                                        + " | STAGE_SIZE=" + (int) stage.getWidth() + "x" + (int) stage.getHeight()
+                                        + " | SCENE_SIZE=" + w + "x" + h);
                             } catch (Exception ex) {
                                 ex.printStackTrace();
                             } finally {
@@ -393,6 +408,21 @@ public class AstraDesktopApp extends Application {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    private static double[] parseSizeArgs(List<String> args, double defW, double defH) {
+        for (String a : args) {
+            if (a.startsWith("--size=")) {
+                String[] parts = a.substring("--size=".length()).toLowerCase(Locale.ROOT).split("x");
+                if (parts.length == 2) {
+                    try {
+                        return new double[]{Double.parseDouble(parts[0]), Double.parseDouble(parts[1])};
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        return new double[]{parseArgDouble(args, "--width=", defW), parseArgDouble(args, "--height=", defH)};
     }
 
     private static double parseArgDouble(List<String> args, String prefix, double def) {

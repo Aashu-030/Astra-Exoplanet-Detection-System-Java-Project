@@ -4,6 +4,9 @@ import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.collections.transformation.FilteredList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.canvas.Canvas;
@@ -80,6 +83,8 @@ public class SkyVisionView extends BorderPane {
     private final Label wcsScaleVal = new Label("—");
     private final Label wcsProvVal = new Label("—");
     private final Button plateSolveBtn = new Button("Plate Solve (Astrometry.net)");
+    private final Button cancelPlateSolveBtn = new Button("Cancel");
+    private final AtomicBoolean plateSolveCancelFlag = new AtomicBoolean(false);
 
     private final ComboBox<TelescopeImageData.StretchMode> stretchBox = new ComboBox<>();
     private final CheckBox invertCheck = new CheckBox("Invert Intensity");
@@ -101,7 +106,10 @@ public class SkyVisionView extends BorderPane {
     // Right results
     private final Label resultsSummaryLabel = new Label("Upload a telescope image or load a DSS2 field.");
     private final Label resultsSourceLabel = new Label("");
-    private final ListView<ExoplanetHostSystem> hostListView = new ListView<>();
+    private final TextField filterField = new TextField();
+    private final ObservableList<ExoplanetHostSystem> allMatchedHosts = FXCollections.observableArrayList();
+    private final FilteredList<ExoplanetHostSystem> filteredHosts = new FilteredList<>(allMatchedHosts, s -> true);
+    private final ListView<ExoplanetHostSystem> hostListView = new ListView<>(filteredHosts);
     private final Label hostDetailTitle = new Label("Select an Exoplanet Host");
     private final Label hostCoordsVal = new Label("—");
     private final Label hostIdsVal = new Label("—");
@@ -197,7 +205,17 @@ public class SkyVisionView extends BorderPane {
         k11Btn.setOnAction(e -> loadAndAnalyzePath(
                 Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler11_field_dss2_red.fits")));
 
-        FlowPane quickFields = new FlowPane(6, 6, k10Btn, hatp7Btn, k11Btn);
+        Button k90Btn = new Button("Kepler-90 Wide");
+        k90Btn.getStyleClass().add("btn-secondary");
+        k90Btn.setOnAction(e -> loadAndAnalyzePath(
+                Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler90_field_dss2_red.fits")));
+
+        Button trapBtn = new Button("TRAPPIST-1");
+        trapBtn.getStyleClass().add("btn-secondary");
+        trapBtn.setOnAction(e -> loadAndAnalyzePath(
+                Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\trappist1_dss2_red.fits")));
+
+        FlowPane quickFields = new FlowPane(6, 6, k10Btn, hatp7Btn, k11Btn, k90Btn, trapBtn);
 
         VBox uploadCard = AstraComponents.sectionCard(
                 "Telescope Image",
@@ -210,10 +228,17 @@ public class SkyVisionView extends BorderPane {
 
         // 2. Astrometric Calibration
         plateSolveBtn.getStyleClass().add("btn-accent-violet");
-        plateSolveBtn.setMaxWidth(Double.MAX_VALUE);
         plateSolveBtn.setDisable(true);
         plateSolveBtn.setOnAction(e -> promptConsentAndPlateSolve());
+        HBox.setHgrow(plateSolveBtn, Priority.ALWAYS);
+        plateSolveBtn.setMaxWidth(Double.MAX_VALUE);
 
+        cancelPlateSolveBtn.getStyleClass().add("btn-danger");
+        cancelPlateSolveBtn.setMinWidth(Region.USE_PREF_SIZE);
+        cancelPlateSolveBtn.setDisable(true);
+        cancelPlateSolveBtn.setOnAction(e -> plateSolveCancelFlag.set(true));
+
+        HBox solveRow = new HBox(6, plateSolveBtn, cancelPlateSolveBtn);
         HBox wcsStatusRow = new HBox(8, new Label("Status:"), wcsStatusBadge);
         wcsStatusRow.setAlignment(Pos.CENTER_LEFT);
 
@@ -224,7 +249,7 @@ public class SkyVisionView extends BorderPane {
                 AstraComponents.keyValueRow("FOV", wcsFovVal),
                 AstraComponents.keyValueRow("Scale", wcsScaleVal),
                 AstraComponents.keyValueRow("Source", wcsProvVal),
-                plateSolveBtn
+                solveRow
         );
 
         // 3. Primary Catalog Trigger
@@ -381,7 +406,19 @@ public class SkyVisionView extends BorderPane {
         resultsSourceLabel.setWrapText(true);
         resultsSourceLabel.getStyleClass().add("muted-text");
 
-        hostListView.setPrefHeight(150);
+        filterField.setPromptText("Filter hosts, planets, or method...");
+        filterField.textProperty().addListener((obs, oldV, newV) -> {
+            String q = newV == null ? "" : newV.trim().toLowerCase(Locale.ROOT);
+            filteredHosts.setPredicate(sys -> {
+                if (q.isEmpty()) return true;
+                if (sys.hostName().toLowerCase(Locale.ROOT).contains(q)) return true;
+                return sys.planets().stream().anyMatch(p ->
+                        p.planetName().toLowerCase(Locale.ROOT).contains(q)
+                                || (p.discoveryMethod() != null && p.discoveryMethod().toLowerCase(Locale.ROOT).contains(q)));
+            });
+        });
+
+        hostListView.setPrefHeight(135);
         hostListView.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(ExoplanetHostSystem item, boolean empty) {
@@ -408,6 +445,7 @@ public class SkyVisionView extends BorderPane {
                 "Identified Exoplanet Systems",
                 resultsSummaryLabel,
                 resultsSourceLabel,
+                filterField,
                 hostListView
         );
 
@@ -475,7 +513,8 @@ public class SkyVisionView extends BorderPane {
                     this.currentImage = img;
                     this.currentResult = null;
                     this.selectedHost = null;
-                    hostListView.getItems().clear();
+                    allMatchedHosts.clear();
+                    filterField.clear();
                     planetsBox.getChildren().setAll(AstraComponents.emptyState(
                             "Querying Sky Field...",
                             "Resolving cataloged exoplanet hosts inside the WCS sky footprint.",
@@ -542,7 +581,7 @@ public class SkyVisionView extends BorderPane {
                 Platform.runLater(() -> {
                     this.currentResult = res;
                     identifyBtn.setDisable(false);
-                    hostListView.getItems().setAll(res.matchedSystems());
+                    allMatchedHosts.setAll(res.matchedSystems());
                     if (res.matchedSystems().isEmpty()) {
                         resultsSummaryLabel.setText("0 confirmed exoplanet-hosting systems found in this field.");
                         selectedHost = null;
@@ -611,14 +650,17 @@ public class SkyVisionView extends BorderPane {
         }
 
         String apiKey = apiKeyField.getText();
+        plateSolveCancelFlag.set(false);
         plateSolveBtn.setDisable(true);
+        cancelPlateSolveBtn.setDisable(false);
         statusConsumer.accept("Sky Vision: Uploading image to Astrometry.net for plate solving...");
 
         Thread t = new Thread(() -> {
             try {
                 TelescopeImageData solved = skyVisionService.plateSolveImage(
-                        currentImage, currentImagePath, apiKey, true, new AtomicBoolean(false));
+                        currentImage, currentImagePath, apiKey, true, plateSolveCancelFlag);
                 Platform.runLater(() -> {
+                    cancelPlateSolveBtn.setDisable(true);
                     this.currentImage = solved;
                     updateImageMetadataUi();
                     notifyFieldListeners();
@@ -628,6 +670,7 @@ public class SkyVisionView extends BorderPane {
             } catch (Exception ex) {
                 Platform.runLater(() -> {
                     plateSolveBtn.setDisable(false);
+                    cancelPlateSolveBtn.setDisable(true);
                     resultsSummaryLabel.setText("Plate solving failed: " + ex.getMessage());
                     statusConsumer.accept("Sky Vision Plate Solve Error: " + ex.getMessage());
                 });
@@ -643,7 +686,7 @@ public class SkyVisionView extends BorderPane {
             try {
                 int count = skyVisionService.syncFullCatalogCache();
                 Platform.runLater(() -> {
-                    cacheCountLabel.setText("Cache: " + count + " planets (pscomppars)");
+                    refreshCacheStatus();
                     statusConsumer.accept("Sky Vision: Cached " + count + " exoplanet records locally.");
                 });
             } catch (Exception ex) {
@@ -656,9 +699,15 @@ public class SkyVisionView extends BorderPane {
 
     private void refreshCacheStatus() {
         int count = skyVisionService.getCachedRecordCount();
-        cacheCountLabel.setText(count > 0
-                ? "Cache: " + count + " planets ready"
-                : "Cache: empty (live TAP or Sync)");
+        java.time.Instant syncedAt = skyVisionService.getCacheLastSyncedAt();
+        if (count > 0 && syncedAt != null) {
+            String ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").format(syncedAt.atOffset(ZoneOffset.UTC));
+            cacheCountLabel.setText("Cache: " + count + " planets | Synced " + ts);
+        } else if (count > 0) {
+            cacheCountLabel.setText("Cache: " + count + " planets ready");
+        } else {
+            cacheCountLabel.setText("Cache: empty (live TAP or Sync)");
+        }
     }
 
     private void updateImageMetadataUi() {

@@ -179,6 +179,10 @@ public class SkyVisionCatalogClient {
         return cachedFullCatalog != null ? cachedFullCatalog.size() : 0;
     }
 
+    public Instant getCacheLastSyncedAt() {
+        return cacheLoadedAt;
+    }
+
     static String buildSpatialWhereClause(SkyFootprint fp, double marginDeg) {
         double decMin = Math.max(-90.0, fp.minDecDeg() - marginDeg);
         double decMax = Math.min(90.0, fp.maxDecDeg() + marginDeg);

@@ -99,4 +99,9 @@ public class SkyVisionService {
         catalogClient.loadLocalCacheIfPresent();
         return catalogClient.getCachedRecordCount();
     }
+
+    public java.time.Instant getCacheLastSyncedAt() {
+        catalogClient.loadLocalCacheIfPresent();
+        return catalogClient.getCacheLastSyncedAt();
+    }
 }
