@@ -49,6 +49,7 @@ public class AstraState {
 
     private String lastError;
     private boolean showChartSymbols = false;
+    private boolean reducedMotion = false;
 
     public final AtomicBoolean blsRunning = new AtomicBoolean(false);
     public final AtomicBoolean blsCancelFlag = new AtomicBoolean(false);
@@ -107,6 +108,7 @@ public class AstraState {
     public TransitVettingReport getVettingReport() { return vettingReport; }
     public String getLastError() { return lastError; }
     public boolean isShowChartSymbols() { return showChartSymbols; }
+    public boolean isReducedMotion() { return reducedMotion; }
 
     public void setPeriodogram(BlsPeriodogram periodogram) {
         this.periodogram = periodogram;
@@ -145,6 +147,11 @@ public class AstraState {
 
     public void setShowChartSymbols(boolean showChartSymbols) {
         this.showChartSymbols = showChartSymbols;
+        notifyListeners();
+    }
+
+    public void setReducedMotion(boolean reducedMotion) {
+        this.reducedMotion = reducedMotion;
         notifyListeners();
     }
 

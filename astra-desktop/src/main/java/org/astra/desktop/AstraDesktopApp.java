@@ -1,5 +1,6 @@
 package org.astra.desktop;
 
+import javafx.animation.FadeTransition;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -10,8 +11,10 @@ import javafx.scene.control.*;
 import javafx.scene.image.PixelReader;
 import javafx.scene.image.WritableImage;
 import javafx.scene.layout.*;
+import javafx.scene.text.Font;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.core.bls.BlsCandidate;
 import org.astra.core.bls.BlsConfig;
@@ -62,6 +65,7 @@ public class AstraDesktopApp extends Application {
     private Label headerTargetBadge;
     private Label headerStatusBadge;
     private Label bottomStatusLabel;
+    private int activeWorkspaceIndex = 0;
     private final Map<AstraState.PipelineStep, Label> stepperBadges = new EnumMap<>(AstraState.PipelineStep.class);
 
     private final StackPane contentHost = new StackPane();
@@ -84,13 +88,17 @@ public class AstraDesktopApp extends Application {
         stage.setMinWidth(1200);
         stage.setMinHeight(720);
 
+        loadNexusFonts();
         initViews();
 
         BorderPane root = new BorderPane();
         root.setLeft(buildSidebar());
         root.setCenter(buildMainShell());
 
-        Scene scene = new Scene(root, 1440, 880);
+        List<String> rawArgs = getParameters().getRaw();
+        double sceneW = parseArgDouble(rawArgs, "--width=", 1440);
+        double sceneH = parseArgDouble(rawArgs, "--height=", 880);
+        Scene scene = new Scene(root, sceneW, sceneH);
         var cssUrl = getClass().getResource("/css/astra-dark.css");
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
@@ -99,7 +107,7 @@ public class AstraDesktopApp extends Application {
         stage.show();
 
         state.addListener(this::refreshHeaderAndStepper);
-        List<String> rawArgs = getParameters().getRaw();
+        skyVisionView.addFieldListener(this::refreshHeaderAndStepper);
         boolean openSkyVision = rawArgs.contains("--sky-vision")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="));
         selectWorkspace(openSkyVision ? 7 : 0);
@@ -190,6 +198,7 @@ public class AstraDesktopApp extends Application {
         modelingVettingView = new TransitModelingVettingView(state, this::runModelingAndVetting, () -> selectWorkspace(6));
         resultsExportView = new ResultsExportView(state, service, () -> primaryStage, this::setStatus);
         skyVisionView = new SkyVisionView(
+                state,
                 () -> primaryStage,
                 this::setStatus,
                 fitsPath -> {
@@ -218,16 +227,17 @@ public class AstraDesktopApp extends Application {
         brandRow.setAlignment(Pos.CENTER_LEFT);
         brandRow.setPadding(new Insets(0, 4, 14, 4));
 
-        Node logo = AstraComponents.solidIcon(AstraComponents.ICON_LOGO, 22, "#38BDF8");
+        Node logo = AstraComponents.nexusBrandmark(24);
         Label brandTitle = new Label("ASTRA");
         brandTitle.getStyleClass().add("brand-title");
-        Label brandSub = new Label("Exoplanet Workbench");
+        Label brandSub = new Label("NEXUS OBSERVATORY");
         brandSub.getStyleClass().add("brand-subtitle");
         VBox brandText = new VBox(1, brandTitle, brandSub);
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
+        List<Label> groupLabels = new ArrayList<>();
         Button collapseBtn = new Button("◀");
         collapseBtn.getStyleClass().add("btn-secondary");
         collapseBtn.setPadding(new Insets(4, 8, 4, 8));
@@ -237,6 +247,10 @@ public class AstraDesktopApp extends Application {
             brandText.setVisible(!sidebarCollapsed);
             brandText.setManaged(!sidebarCollapsed);
             collapseBtn.setText(sidebarCollapsed ? "▶" : "◀");
+            for (Label gl : groupLabels) {
+                gl.setVisible(!sidebarCollapsed);
+                gl.setManaged(!sidebarCollapsed);
+            }
             for (int i = 0; i < navButtons.size(); i++) {
                 navButtons.get(i).setText(sidebarCollapsed ? "" : navLabels.get(i));
             }
@@ -249,13 +263,20 @@ public class AstraDesktopApp extends Application {
                 AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_EXPLORER,
                 AstraComponents.ICON_PREPROCESS, AstraComponents.ICON_DETECTION,
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_VETTING,
-                AstraComponents.ICON_EXPORT, AstraComponents.ICON_DETECTION,
+                AstraComponents.ICON_EXPORT, AstraComponents.ICON_SKY_VISION,
                 AstraComponents.ICON_SETTINGS
         };
 
         for (int i = 0; i < navLabels.size(); i++) {
+            if (i == 0 || i == 7 || i == 8) {
+                String grp = (i == 0) ? "TELEMETRY & TRANSITS" : (i == 7 ? "IMAGING & CATALOG" : "SYSTEM");
+                Label grpLbl = new Label(grp);
+                grpLbl.getStyleClass().add("nav-group-label");
+                groupLabels.add(grpLbl);
+                sidebar.getChildren().add(grpLbl);
+            }
             final int idx = i;
-            Button btn = new Button(navLabels.get(i), AstraComponents.svgIcon(icons[i], 16, "#9CAFC5"));
+            Button btn = new Button(navLabels.get(i), AstraComponents.svgIcon(icons[i], 16, "#91A6BF"));
             btn.setGraphicTextGap(12);
             btn.setMaxWidth(Double.MAX_VALUE);
             btn.getStyleClass().add("nav-button");
@@ -268,7 +289,7 @@ public class AstraDesktopApp extends Application {
         Region vSpacer = new Region();
         VBox.setVgrow(vSpacer, Priority.ALWAYS);
 
-        Label verLbl = new Label("v1.0.0 | Phase 4F");
+        Label verLbl = new Label("v1.0.0 | NEXUS 4G");
         verLbl.getStyleClass().add("brand-subtitle");
         verLbl.setPadding(new Insets(0, 6, 0, 6));
         sidebar.getChildren().addAll(vSpacer, verLbl);
@@ -338,16 +359,60 @@ public class AstraDesktopApp extends Application {
     }
 
     private void selectWorkspace(int index) {
+        this.activeWorkspaceIndex = index;
         for (int i = 0; i < views.size(); i++) {
             boolean active = (i == index);
-            views.get(i).setVisible(active);
-            views.get(i).setManaged(active);
+            Node view = views.get(i);
+            view.setVisible(active);
+            view.setManaged(active);
             navButtons.get(i).getStyleClass().remove("nav-button-active");
             if (active) {
                 navButtons.get(i).getStyleClass().add("nav-button-active");
                 headerWorkspaceTitle.setText(navLabels.get(i));
+                if (!state.isReducedMotion()) {
+                    view.setOpacity(0.0);
+                    FadeTransition ft = new FadeTransition(Duration.millis(160), view);
+                    ft.setFromValue(0.0);
+                    ft.setToValue(1.0);
+                    ft.play();
+                } else {
+                    view.setOpacity(1.0);
+                }
             }
         }
+        refreshHeaderAndStepper();
+    }
+
+    private void loadNexusFonts() {
+        String[] fontFiles = {"/fonts/SpaceGrotesk.ttf", "/fonts/Inter.ttf", "/fonts/JetBrainsMono.ttf"};
+        for (String path : fontFiles) {
+            try (var is = getClass().getResourceAsStream(path)) {
+                if (is != null) {
+                    Font.loadFont(is, 14);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static double parseArgDouble(List<String> args, String prefix, double def) {
+        String propName = "astra." + prefix.replace("--", "").replace("=", "");
+        String propVal = System.getProperty(propName);
+        if (propVal != null && !propVal.isBlank()) {
+            try {
+                return Double.parseDouble(propVal.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        for (String a : args) {
+            if (a.startsWith(prefix)) {
+                try {
+                    return Double.parseDouble(a.substring(prefix.length()));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return def;
     }
 
     private void openFitsDialog() {
@@ -402,24 +467,32 @@ public class AstraDesktopApp extends Application {
     }
 
     private void refreshHeaderAndStepper() {
-        AstronomicalDataSet ds = state.getDataset();
-        if (ds != null) {
-            headerTargetBadge.setText(ds.getMetadata().targetId() + " (" + ds.getMetadata().mission().name() + ")");
-            headerTargetBadge.getStyleClass().setAll("badge-info");
+        if (headerTargetBadge == null || headerStatusBadge == null) return;
+        if (activeWorkspaceIndex == 7 && skyVisionView != null) {
+            headerTargetBadge.setText("SKY FIELD: " + skyVisionView.getActiveFieldBadgeText());
+            headerTargetBadge.getStyleClass().setAll(skyVisionView.hasValidWcsLoaded() ? "badge-info" : "badge-neutral");
+            headerStatusBadge.setText(skyVisionView.hasValidWcsLoaded() ? "WCS Verified" : "Awaiting WCS");
+            headerStatusBadge.getStyleClass().setAll(skyVisionView.hasValidWcsLoaded() ? "badge-success" : "badge-warning");
         } else {
-            headerTargetBadge.setText("No Target");
-            headerTargetBadge.getStyleClass().setAll("badge-neutral");
-        }
+            AstronomicalDataSet ds = state.getDataset();
+            if (ds != null) {
+                headerTargetBadge.setText("TRANSIT: " + ds.getMetadata().targetId() + " (" + ds.getMetadata().mission().name() + ")");
+                headerTargetBadge.getStyleClass().setAll("badge-info");
+            } else {
+                headerTargetBadge.setText("No Transit Target");
+                headerTargetBadge.getStyleClass().setAll("badge-neutral");
+            }
 
-        if (state.getLastError() != null) {
-            headerStatusBadge.setText("Error");
-            headerStatusBadge.getStyleClass().setAll("badge-error");
-        } else if (state.getVettingReport() != null) {
-            headerStatusBadge.setText("Pipeline Complete");
-            headerStatusBadge.getStyleClass().setAll("badge-success");
-        } else if (state.getDataset() != null) {
-            headerStatusBadge.setText("Loaded");
-            headerStatusBadge.getStyleClass().setAll("badge-violet");
+            if (state.getLastError() != null) {
+                headerStatusBadge.setText("Error");
+                headerStatusBadge.getStyleClass().setAll("badge-error");
+            } else if (state.getVettingReport() != null) {
+                headerStatusBadge.setText("Pipeline Complete");
+                headerStatusBadge.getStyleClass().setAll("badge-success");
+            } else if (state.getDataset() != null) {
+                headerStatusBadge.setText("Loaded");
+                headerStatusBadge.getStyleClass().setAll("badge-violet");
+            }
         }
 
         for (AstraState.PipelineStep step : AstraState.PipelineStep.values()) {
@@ -439,23 +512,31 @@ public class AstraDesktopApp extends Application {
     private void runAutomatedVerification(Scene scene, boolean verifyAndExit, String screenshotDirArg) {
         new Thread(() -> {
             try {
-                // Wait for auto-loaded Kepler-10 full pipeline to finish (up to 25s)
-                for (int i = 0; i < 50 && state.getVettingReport() == null; i++) {
+                // Wait for auto-loaded Kepler-10 full pipeline to finish (up to 45s)
+                for (int i = 0; i < 90 && state.getVettingReport() == null; i++) {
                     Thread.sleep(500);
                 }
                 Thread.sleep(1000);
 
                 if (screenshotDirArg != null) {
+                    Platform.runLater(() -> state.setReducedMotion(true));
+                    Thread.sleep(100);
                     String dirStr = screenshotDirArg.substring(screenshotDirArg.indexOf('=') + 1);
                     Path outDir = Path.of(dirStr);
                     Files.createDirectories(outDir);
                     String[] names = {"01_dashboard", "02_explorer", "03_preprocessing", "04_bls_detection",
-                            "05_characterization", "06_modeling_vetting", "07_export", "08_settings"};
+                            "05_characterization", "06_modeling_vetting", "07_export", "09_sky_vision", "08_settings"};
                     for (int i = 0; i < names.length; i++) {
                         final int idx = i;
-                        Platform.runLater(() -> selectWorkspace(idx));
-                        Thread.sleep(450);
-                        Platform.runLater(() -> saveSnapshot(scene, outDir.resolve(names[idx] + ".png")));
+                        Platform.runLater(() -> {
+                            selectWorkspace(idx);
+                            views.get(idx).setOpacity(1.0);
+                        });
+                        Thread.sleep(650);
+                        Platform.runLater(() -> {
+                            views.get(idx).setOpacity(1.0);
+                            saveSnapshot(scene, outDir.resolve(names[idx] + ".png"));
+                        });
                         Thread.sleep(300);
                     }
                 }

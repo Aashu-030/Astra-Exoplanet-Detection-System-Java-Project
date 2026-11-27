@@ -79,44 +79,49 @@ public class DashboardView extends VBox {
         );
 
         // 2. Action Bar (Quick-Load & Pipeline Actions)
-        HBox actionBar = new HBox(8);
+        FlowPane actionBar = new FlowPane(8, 8);
         actionBar.getStyleClass().add("card-subtle");
         actionBar.setAlignment(Pos.CENTER_LEFT);
 
         Button importFitsBtn = new Button("Import NASA FITS");
         importFitsBtn.getStyleClass().add("btn-primary");
+        importFitsBtn.setMinWidth(Region.USE_PREF_SIZE);
         importFitsBtn.setOnAction(e -> onImportFits.run());
 
         Button importCsvBtn = new Button("Import CSV");
         importCsvBtn.getStyleClass().add("btn-secondary");
+        importCsvBtn.setMinWidth(Region.USE_PREF_SIZE);
         importCsvBtn.setOnAction(e -> onImportCsv.run());
 
-        Label exLbl = new Label("  Example Kepler Targets:");
+        Label exLbl = new Label("Example Kepler Targets:");
         exLbl.getStyleClass().add("section-label");
+        exLbl.setMinWidth(Region.USE_PREF_SIZE);
 
         Button k10Btn = new Button("Kepler-10 b (Q2)");
         k10Btn.getStyleClass().add("btn-secondary");
+        k10Btn.setMinWidth(Region.USE_PREF_SIZE);
         k10Btn.setOnAction(e -> onQuickKepler10.run());
 
         Button hatBtn = new Button("HAT-P-7 b (Q0)");
         hatBtn.getStyleClass().add("btn-secondary");
+        hatBtn.setMinWidth(Region.USE_PREF_SIZE);
         hatBtn.setOnAction(e -> onQuickHatP7.run());
 
         Button tresBtn = new Button("TrES-2 b (Q0)");
         tresBtn.getStyleClass().add("btn-secondary");
+        tresBtn.setMinWidth(Region.USE_PREF_SIZE);
         tresBtn.setOnAction(e -> onQuickTres2.run());
-
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
 
         Button runAllBtn = new Button("Run Full Analysis Pipeline");
         runAllBtn.getStyleClass().add("btn-accent-violet");
+        runAllBtn.setMinWidth(Region.USE_PREF_SIZE);
         runAllBtn.setOnAction(e -> onRunFullPipeline.run());
 
         nextStageBtn.getStyleClass().add("btn-secondary");
+        nextStageBtn.setMinWidth(Region.USE_PREF_SIZE);
         nextStageBtn.setOnAction(e -> onNavigateNext.run());
 
-        actionBar.getChildren().addAll(importFitsBtn, importCsvBtn, exLbl, k10Btn, hatBtn, tresBtn, spacer, runAllBtn, nextStageBtn);
+        actionBar.getChildren().addAll(importFitsBtn, importCsvBtn, exLbl, k10Btn, hatBtn, tresBtn, runAllBtn, nextStageBtn);
 
         // 3. Central Area: Prominent Primary Light Curve + Right Observation Summary Card
         primaryChart = AstraComponents.createScientificChart(

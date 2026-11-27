@@ -1,6 +1,21 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B, 4C, 4D, 4E & Phase 4F Completed
+## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B, 4C, 4D, 4E, 4F & Phase 4G (ASTRA NEXUS) Completed
+
+### Phase 4G: ASTRA NEXUS — Futuristic Premium Scientific Interface [COMPLETED]
+1. **ASTRA NEXUS Design System & Bundled Typography (`astra-desktop`)**:
+   - Upgraded `src/main/resources/css/astra-dark.css` to the ASTRA NEXUS palette (`#070B14` deep-space radial background, `#0B1220` navigation, `#111B2E` panels, `#18263A` elevated surfaces, `#283C54` borders, `#EDF6FF` / `#91A6BF` text, `#42E8F5` Ion Cyan, `#A78BFA` Nebula Violet, `#A4F9C8` Aurora Mint, `#F7C66F` Amber, `#FA7185` Coral).
+   - Bundled OFL-licensed `SpaceGrotesk.ttf`, `Inter.ttf`, and `JetBrainsMono.ttf` in `src/main/resources/fonts/` and loaded them via `Font.loadFont` in `AstraDesktopApp`.
+2. **Reusable NEXUS Components & Command-Center Shell**:
+   - Enhanced `AstraComponents` with `nexusBrandmark`, `featuredCard`, `collapsibleSection`, `emptyState`, and `planetCard` (featuring planet category classification, `Confirmed` chip, `JetBrains Mono` orbital period/radius/mass/semi-major axis/temperature with uncertainties, and a real-data-scaled schematic orbital diagram).
+   - Updated `AstraDesktopApp` with grouped sidebar navigation (`TELEMETRY & TRANSITS`, `IMAGING & CATALOG`, `SYSTEM`), smooth workspace fade transitions, `SettingsView` **Reduced Motion** accessibility toggle (`AstraState.reducedMotion`), and distinct header badges (`SKY FIELD:` vs `TRANSIT:`).
+3. **Sky Vision NEXUS & Responsive QA**:
+   - Refined `SkyVisionView` with compact left import/WCS + collapsible advanced settings, dominant center viewport with cyan/amber-violet markers, selection pulse, 4-quadrant label collision avoidance, and hover tooltips.
+   - Converted `DashboardView` and `DataExplorerView` toolbars to `FlowPane` to eliminate control truncation.
+   - Visually verified all 9 workspaces in `docs/screenshots/nexus/` (`01_dashboard.png`–`09_sky_vision.png`).
+   - `.\mvnw.cmd clean test install` passed across all 7 modules (**84 JUnit tests passed**, 0 failures, 0 errors, 0 skipped).
+
+---
 
 ### Phase 4F: Sky Vision — Telescope Image Exoplanet Identification [COMPLETED]
 1. **Astrometric WCS Engine & Sky Vision Data Models (`astra-core`)**:

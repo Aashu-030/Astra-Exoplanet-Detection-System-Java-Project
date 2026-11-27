@@ -1,5 +1,8 @@
 package org.astra.desktop.views;
 
+import javafx.animation.Animation;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -15,11 +18,13 @@ import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import org.astra.astronomy.mast.MastObservationFinder;
 import org.astra.astronomy.skyvision.AstrometryNetClient;
 import org.astra.astronomy.skyvision.SkyVisionService;
 import org.astra.astronomy.skyvision.TelescopeImageData;
 import org.astra.core.skyvision.*;
+import org.astra.desktop.state.AstraState;
 import org.astra.desktop.ui.AstraComponents;
 
 import java.io.File;
@@ -32,26 +37,29 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Workspace 8: ASTRA Sky Vision — Telescope Image Exoplanet Identification.
+ * ASTRA NEXUS Sky Vision Workspace — Telescope Image Exoplanet Identification.
  *
- * <p>Supports 2D FITS images (with WCS extraction) and PNG/JPEG images (with consent-gated
- * Astrometry.net plate solving), spatial querying of the NASA Exoplanet Archive ({@code pscomppars}),
- * interactive zoom/pan sky viewer with RA/Dec coordinate grid and decluttered host markers,
- * and direct handoff to NASA MAST light-curve retrieval and ASTRA's Transit Detection pipeline.
+ * <p>Image-dominant 3-column command layout with compact left import/WCS/collapsible settings,
+ * central interactive sky canvas (zoom, pan, RA/Dec grid, cyan/amber-violet markers, smart label
+ * collision avoidance, hover tooltips), and right hierarchical host-star + PlanetCard inspector
+ * with NASA MAST light-curve handoff.
  */
 public class SkyVisionView extends BorderPane {
 
+    private final AstraState state;
     private final SkyVisionService skyVisionService = new SkyVisionService();
     private final MastObservationFinder mastFinder = new MastObservationFinder();
     private final Supplier<Stage> stageSupplier;
     private final Consumer<String> statusConsumer;
     private final Consumer<Path> openLightCurveConsumer;
+    private final List<Runnable> fieldListeners = new ArrayList<>();
 
     private Path currentImagePath;
     private TelescopeImageData currentImage;
     private WritableImage renderedFxImage;
     private SkyVisionAnalysisResult currentResult;
     private ExoplanetHostSystem selectedHost;
+    private ExoplanetHostSystem hoveredHost;
 
     // Viewer transform state
     private double zoom = 1.0;
@@ -60,23 +68,23 @@ public class SkyVisionView extends BorderPane {
     private double dragStartX;
     private double dragStartY;
     private boolean dragging = false;
+    private double pulsePhase = 0.0;
+    private Timeline pulseTimeline;
 
     // Left controls
     private final Label metaFileVal = new Label("None");
     private final Label metaDimsVal = new Label("—");
-    private final Label metaRangeVal = new Label("—");
-    private final Label wcsStatusBadge = AstraComponents.badge("No Image", "badge-info");
+    private final Label wcsStatusBadge = AstraComponents.badge("No Image", "badge-neutral");
     private final Label wcsCenterVal = new Label("—");
     private final Label wcsFovVal = new Label("—");
     private final Label wcsScaleVal = new Label("—");
-    private final Label wcsProjVal = new Label("—");
     private final Label wcsProvVal = new Label("—");
     private final Button plateSolveBtn = new Button("Plate Solve (Astrometry.net)");
 
     private final ComboBox<TelescopeImageData.StretchMode> stretchBox = new ComboBox<>();
     private final CheckBox invertCheck = new CheckBox("Invert Intensity");
-    private final CheckBox gridCheck = new CheckBox("Show RA/Dec Coordinate Grid");
-    private final CheckBox declutterCheck = new CheckBox("Declutter Crowded Labels");
+    private final CheckBox gridCheck = new CheckBox("RA/Dec Grid");
+    private final CheckBox declutterCheck = new CheckBox("Declutter Labels");
 
     private final TextField marginField = new TextField("0.02");
     private final CheckBox useCacheCheck = new CheckBox("Use Local Catalog Cache");
@@ -86,11 +94,12 @@ public class SkyVisionView extends BorderPane {
     // Center viewer
     private final Pane canvasHost = new Pane();
     private final Canvas skyCanvas = new Canvas(800, 600);
-    private final Label cursorPixelLabel = new Label("Pixel: —");
-    private final Label cursorSkyLabel = new Label("J2000 Sky: —");
+    private final Label cursorPixelLabel = new Label("px: —");
+    private final Label cursorSkyLabel = new Label("J2000: —");
+    private final Tooltip markerTooltip = new Tooltip();
 
     // Right results
-    private final Label resultsSummaryLabel = new Label("Upload a telescope image or load a verified DSS2 field.");
+    private final Label resultsSummaryLabel = new Label("Upload a telescope image or load a DSS2 field.");
     private final Label resultsSourceLabel = new Label("");
     private final ListView<ExoplanetHostSystem> hostListView = new ListView<>();
     private final Label hostDetailTitle = new Label("Select an Exoplanet Host");
@@ -98,19 +107,21 @@ public class SkyVisionView extends BorderPane {
     private final Label hostIdsVal = new Label("—");
     private final Label hostStellarVal = new Label("—");
     private final Label hostMatchVal = new Label("—");
-    private final VBox planetsBox = new VBox(8);
+    private final VBox planetsBox = new VBox(10);
 
     // MAST Light Curve integration
     private final Button searchMastBtn = new Button("Search NASA MAST Light Curves");
     private final ComboBox<MastObservationFinder.MastTimeSeriesObservation> mastObsBox = new ComboBox<>();
-    private final Button openInExplorerBtn = new Button("Open in Light Curve Explorer →");
+    private final Button openInExplorerBtn = new Button("Open in Transit Analysis →");
     private final Label mastStatusLabel = new Label("");
 
     public SkyVisionView(
+            AstraState state,
             Supplier<Stage> stageSupplier,
             Consumer<String> statusConsumer,
             Consumer<Path> openLightCurveConsumer
     ) {
+        this.state = state;
         this.stageSupplier = stageSupplier;
         this.statusConsumer = statusConsumer;
         this.openLightCurveConsumer = openLightCurveConsumer;
@@ -121,25 +132,62 @@ public class SkyVisionView extends BorderPane {
         setRight(buildRightPanel());
 
         refreshCacheStatus();
+        setupSelectionPulse();
+    }
+
+    public void addFieldListener(Runnable listener) {
+        fieldListeners.add(listener);
+    }
+
+    private void notifyFieldListeners() {
+        for (Runnable r : fieldListeners) {
+            r.run();
+        }
+    }
+
+    public String getActiveFieldBadgeText() {
+        if (currentImage == null) {
+            return "No Sky Image Loaded";
+        }
+        if (currentResult != null) {
+            return currentImage.fileName() + " (" + currentResult.matchedSystems().size() + " hosts)";
+        }
+        return currentImage.fileName();
+    }
+
+    public boolean hasValidWcsLoaded() {
+        return currentImage != null && currentImage.hasValidWcs();
+    }
+
+    private void setupSelectionPulse() {
+        pulseTimeline = new Timeline(new KeyFrame(Duration.millis(80), e -> {
+            if (state.isReducedMotion() || selectedHost == null || !isVisible()) {
+                return;
+            }
+            pulsePhase = (pulsePhase + 0.14) % (2.0 * Math.PI);
+            redrawCanvas();
+        }));
+        pulseTimeline.setCycleCount(Animation.INDEFINITE);
+        pulseTimeline.play();
     }
 
     private ScrollPane buildLeftPanel() {
-        VBox left = new VBox(12);
-        left.setPrefWidth(308);
+        VBox left = new VBox(10);
+        left.setPrefWidth(286);
         left.setPadding(new Insets(0, 12, 8, 0));
 
-        // 1. Upload & Fixtures
+        // 1. Compact Import Card
         Button uploadBtn = new Button("Upload Telescope Image");
         uploadBtn.getStyleClass().add("btn-primary");
         uploadBtn.setMaxWidth(Double.MAX_VALUE);
         uploadBtn.setOnAction(e -> openImageDialog());
 
-        Button k10Btn = new Button("Kepler-10 Field");
+        Button k10Btn = new Button("Kepler-10");
         k10Btn.getStyleClass().add("btn-secondary");
         k10Btn.setOnAction(e -> loadAndAnalyzePath(
                 Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler10_dss2_red.fits")));
 
-        Button hatp7Btn = new Button("HAT-P-7 Field");
+        Button hatp7Btn = new Button("HAT-P-7");
         hatp7Btn.getStyleClass().add("btn-secondary");
         hatp7Btn.setOnAction(e -> loadAndAnalyzePath(
                 Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\hatp7_dss2_red.fits")));
@@ -152,13 +200,12 @@ public class SkyVisionView extends BorderPane {
         FlowPane quickFields = new FlowPane(6, 6, k10Btn, hatp7Btn, k11Btn);
 
         VBox uploadCard = AstraComponents.sectionCard(
-                "1. Telescope Image Input",
+                "Telescope Image",
                 uploadBtn,
-                new Label("Verified DSS2 Red Sky Fields:"),
+                new Label("Verified DSS2 Red Fields:"),
                 quickFields,
                 AstraComponents.keyValueRow("File", metaFileVal),
-                AstraComponents.keyValueRow("Dimensions", metaDimsVal),
-                AstraComponents.keyValueRow("Intensity", metaRangeVal)
+                AstraComponents.keyValueRow("Dimensions", metaDimsVal)
         );
 
         // 2. Astrometric Calibration
@@ -171,65 +218,52 @@ public class SkyVisionView extends BorderPane {
         wcsStatusRow.setAlignment(Pos.CENTER_LEFT);
 
         VBox wcsCard = AstraComponents.sectionCard(
-                "2. Astrometric Calibration (WCS)",
+                "Astrometry (WCS)",
                 wcsStatusRow,
                 AstraComponents.keyValueRow("Center", wcsCenterVal),
-                AstraComponents.keyValueRow("Field of View", wcsFovVal),
-                AstraComponents.keyValueRow("Pixel Scale", wcsScaleVal),
-                AstraComponents.keyValueRow("Projection", wcsProjVal),
-                AstraComponents.keyValueRow("Provenance", wcsProvVal),
+                AstraComponents.keyValueRow("FOV", wcsFovVal),
+                AstraComponents.keyValueRow("Scale", wcsScaleVal),
+                AstraComponents.keyValueRow("Source", wcsProvVal),
                 plateSolveBtn
         );
 
-        // 3. Display Controls
+        // 3. Primary Catalog Trigger
+        identifyBtn.getStyleClass().add("btn-primary");
+        identifyBtn.setMaxWidth(Double.MAX_VALUE);
+        identifyBtn.setDisable(true);
+        identifyBtn.setOnAction(e -> runIdentification());
+
+        // 4. Collapsible Advanced Image & Catalog Settings
         stretchBox.getItems().setAll(TelescopeImageData.StretchMode.values());
         stretchBox.setValue(TelescopeImageData.StretchMode.ASINH);
         stretchBox.setMaxWidth(Double.MAX_VALUE);
         stretchBox.setOnAction(e -> rerenderImage());
 
         invertCheck.setOnAction(e -> rerenderImage());
-        gridCheck.setSelected(true);
-        gridCheck.setOnAction(e -> redrawCanvas());
-        declutterCheck.setSelected(true);
-        declutterCheck.setOnAction(e -> redrawCanvas());
-
-        VBox displayCard = AstraComponents.sectionCard(
-                "3. Image Display & Overlays",
-                AstraComponents.labeledField("Intensity Stretch", stretchBox),
-                invertCheck,
-                gridCheck,
-                declutterCheck
-        );
-
-        // 4. Catalog Search
         useCacheCheck.setSelected(true);
         cacheCountLabel.getStyleClass().add("muted-text");
-
-        identifyBtn.getStyleClass().add("btn-primary");
-        identifyBtn.setMaxWidth(Double.MAX_VALUE);
-        identifyBtn.setDisable(true);
-        identifyBtn.setOnAction(e -> runIdentification());
 
         Button syncCacheBtn = new Button("Sync Full NASA Catalog");
         syncCacheBtn.getStyleClass().add("btn-secondary");
         syncCacheBtn.setMaxWidth(Double.MAX_VALUE);
         syncCacheBtn.setOnAction(e -> syncFullCatalog());
 
-        VBox catalogCard = AstraComponents.sectionCard(
-                "4. NASA Exoplanet Catalog",
+        VBox advBody = new VBox(8,
+                AstraComponents.labeledField("Intensity Stretch", stretchBox),
+                invertCheck,
+                new Separator(),
                 AstraComponents.labeledField("Edge Margin (deg)", marginField),
                 useCacheCheck,
                 cacheCountLabel,
-                identifyBtn,
                 syncCacheBtn
         );
+        TitledPane advPane = AstraComponents.collapsibleSection("Advanced Image & Catalog", false, advBody);
 
-        left.getChildren().addAll(uploadCard, wcsCard, displayCard, catalogCard);
+        left.getChildren().addAll(uploadCard, wcsCard, identifyBtn, advPane);
 
         ScrollPane sp = new ScrollPane(left);
         sp.setFitToWidth(true);
         sp.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        sp.setStyle("-fx-background-color: transparent;");
         return sp;
     }
 
@@ -237,39 +271,56 @@ public class SkyVisionView extends BorderPane {
         VBox center = new VBox(8);
         center.setPadding(new Insets(0, 12, 0, 0));
 
-        Button zoomInBtn = new Button("Zoom +");
+        Button zoomInBtn = new Button("+");
         zoomInBtn.getStyleClass().add("btn-secondary");
+        zoomInBtn.setMinWidth(Region.USE_PREF_SIZE);
+        zoomInBtn.setTooltip(new Tooltip("Zoom In"));
         zoomInBtn.setOnAction(e -> applyZoom(1.25, canvasHost.getWidth() * 0.5, canvasHost.getHeight() * 0.5));
 
-        Button zoomOutBtn = new Button("Zoom -");
+        Button zoomOutBtn = new Button("\u2212");
         zoomOutBtn.getStyleClass().add("btn-secondary");
+        zoomOutBtn.setMinWidth(Region.USE_PREF_SIZE);
+        zoomOutBtn.setTooltip(new Tooltip("Zoom Out"));
         zoomOutBtn.setOnAction(e -> applyZoom(0.8, canvasHost.getWidth() * 0.5, canvasHost.getHeight() * 0.5));
 
-        Button fitBtn = new Button("Fit Image");
+        Button fitBtn = new Button("Fit");
         fitBtn.getStyleClass().add("btn-secondary");
+        fitBtn.setMinWidth(Region.USE_PREF_SIZE);
         fitBtn.setOnAction(e -> fitImageToCanvas());
 
-        cursorPixelLabel.getStyleClass().add("muted-text");
-        cursorSkyLabel.setStyle("-fx-text-fill: #38BDF8; -fx-font-family: 'Consolas', monospace;");
+        gridCheck.setText("Grid");
+        gridCheck.setMinWidth(Region.USE_PREF_SIZE);
+        gridCheck.setSelected(true);
+        gridCheck.setOnAction(e -> redrawCanvas());
+        declutterCheck.setText("Declutter");
+        declutterCheck.setMinWidth(Region.USE_PREF_SIZE);
+        declutterCheck.setSelected(true);
+        declutterCheck.setOnAction(e -> redrawCanvas());
+
+        cursorPixelLabel.getStyleClass().add("font-mono");
+        cursorPixelLabel.setStyle("-fx-text-fill: #91A6BF; -fx-font-size: 11px;");
+        cursorPixelLabel.setMinWidth(Region.USE_PREF_SIZE);
+        cursorSkyLabel.getStyleClass().add("font-mono");
+        cursorSkyLabel.setStyle("-fx-text-fill: #42E8F5; -fx-font-size: 12px; -fx-font-weight: bold;");
+        cursorSkyLabel.setMinWidth(Region.USE_PREF_SIZE);
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox toolbar = new HBox(8, zoomInBtn, zoomOutBtn, fitBtn, spacer, cursorPixelLabel, new Label("|"), cursorSkyLabel);
+        HBox toolbar = new HBox(8, zoomInBtn, zoomOutBtn, fitBtn, gridCheck, declutterCheck,
+                spacer, cursorPixelLabel, new Label("|"), cursorSkyLabel);
         toolbar.getStyleClass().add("card-subtle");
         toolbar.setAlignment(Pos.CENTER_LEFT);
 
-        canvasHost.setStyle("-fx-background-color: #070B16; -fx-border-color: #243247; -fx-border-radius: 10; -fx-background-radius: 10;");
+        canvasHost.setStyle("-fx-background-color: #050810; -fx-border-color: #283C54; -fx-border-radius: 12; -fx-background-radius: 12;");
         VBox.setVgrow(canvasHost, Priority.ALWAYS);
         canvasHost.getChildren().add(skyCanvas);
 
-        // Bind canvas size to host pane
         skyCanvas.widthProperty().bind(canvasHost.widthProperty());
         skyCanvas.heightProperty().bind(canvasHost.heightProperty());
         canvasHost.widthProperty().addListener((o, ov, nv) -> redrawCanvas());
         canvasHost.heightProperty().addListener((o, ov, nv) -> redrawCanvas());
 
-        // Interactive zoom, pan, cursor inspection, and marker selection
         canvasHost.setOnScroll(e -> {
             if (renderedFxImage == null) return;
             double factor = e.getDeltaY() > 0 ? 1.18 : 0.85;
@@ -299,11 +350,22 @@ public class SkyVisionView extends BorderPane {
 
         canvasHost.setOnMouseClicked(e -> {
             if (!dragging && currentResult != null) {
-                selectNearestHostAtCanvas(e.getX(), e.getY());
+                ExoplanetHostSystem hit = findNearestHostAtCanvas(e.getX(), e.getY(), 22.0);
+                if (hit != null) {
+                    hostListView.getSelectionModel().select(hit);
+                }
             }
         });
 
-        canvasHost.setOnMouseMoved(e -> updateCursorReadout(e.getX(), e.getY()));
+        canvasHost.setOnMouseMoved(e -> {
+            updateCursorReadout(e.getX(), e.getY());
+            updateMarkerHover(e.getX(), e.getY(), e.getScreenX(), e.getScreenY());
+        });
+
+        canvasHost.setOnMouseExited(e -> {
+            hoveredHost = null;
+            markerTooltip.hide();
+        });
 
         center.getChildren().addAll(toolbar, canvasHost);
         return center;
@@ -311,15 +373,15 @@ public class SkyVisionView extends BorderPane {
 
     private ScrollPane buildRightPanel() {
         VBox right = new VBox(12);
-        right.setPrefWidth(368);
+        right.setPrefWidth(392);
         right.setPadding(new Insets(0, 0, 8, 0));
 
         resultsSummaryLabel.setWrapText(true);
-        resultsSummaryLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #F3F6FC;");
+        resultsSummaryLabel.setStyle("-fx-font-family: 'Space Grotesk', sans-serif; -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #EDF6FF;");
         resultsSourceLabel.setWrapText(true);
         resultsSourceLabel.getStyleClass().add("muted-text");
 
-        hostListView.setPrefHeight(165);
+        hostListView.setPrefHeight(150);
         hostListView.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(ExoplanetHostSystem item, boolean empty) {
@@ -327,10 +389,9 @@ public class SkyVisionView extends BorderPane {
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format(Locale.US, "%s (%d planet%s)  |  px (%.1f, %.1f)%s",
+                    setText(String.format(Locale.US, "%s (%d)  |  px (%.1f, %.1f)%s",
                             item.hostName(),
                             item.planetCount(),
-                            item.planetCount() == 1 ? "" : "s",
                             item.pixelX(),
                             item.pixelY(),
                             item.inImageBounds() ? "" : " [EDGE]"));
@@ -343,17 +404,17 @@ public class SkyVisionView extends BorderPane {
             }
         });
 
-        VBox listCard = AstraComponents.sectionCard(
+        VBox listCard = AstraComponents.featuredCard(
                 "Identified Exoplanet Systems",
                 resultsSummaryLabel,
                 resultsSourceLabel,
                 hostListView
         );
 
-        hostDetailTitle.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #38BDF8;");
+        hostDetailTitle.setStyle("-fx-font-family: 'Space Grotesk', sans-serif; -fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #42E8F5;");
         Label disclaimer = new Label(
-                "Positional catalog match only. A single static telescope image cannot resolve an exoplanet "
-                        + "or reveal a transit; select MAST Light Curves below for time-series transit analysis.");
+                "Catalog positional match only — a single static image cannot resolve a planet or confirm a transit. "
+                        + "Use NASA MAST Light Curves below for time-series transit analysis.");
         disclaimer.setWrapText(true);
         disclaimer.getStyleClass().add("muted-text");
 
@@ -373,13 +434,19 @@ public class SkyVisionView extends BorderPane {
         mastStatusLabel.setWrapText(true);
         mastStatusLabel.getStyleClass().add("muted-text");
 
+        planetsBox.getChildren().setAll(AstraComponents.emptyState(
+                "Awaiting Target Selection",
+                "Select a cyan exoplanet-host marker on the sky image or from the list above to inspect verified planetary systems.",
+                AstraComponents.svgIcon(AstraComponents.ICON_SKY_VISION, 28, "#42E8F5")
+        ));
+
         VBox detailCard = AstraComponents.sectionCard(
-                "Selected Host & Planets",
+                "Selected Host & Exoplanets",
                 hostDetailTitle,
                 AstraComponents.keyValueRow("Sky Position", hostCoordsVal),
                 AstraComponents.keyValueRow("Identifiers", hostIdsVal),
                 AstraComponents.keyValueRow("Host Star", hostStellarVal),
-                AstraComponents.keyValueRow("Match Status", hostMatchVal),
+                AstraComponents.keyValueRow("Match Confidence", hostMatchVal),
                 disclaimer,
                 planetsBox,
                 new Separator(),
@@ -394,7 +461,6 @@ public class SkyVisionView extends BorderPane {
         ScrollPane sp = new ScrollPane(right);
         sp.setFitToWidth(true);
         sp.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        sp.setStyle("-fx-background-color: transparent;");
         return sp;
     }
 
@@ -410,15 +476,25 @@ public class SkyVisionView extends BorderPane {
                     this.currentResult = null;
                     this.selectedHost = null;
                     hostListView.getItems().clear();
-                    planetsBox.getChildren().clear();
+                    planetsBox.getChildren().setAll(AstraComponents.emptyState(
+                            "Querying Sky Field...",
+                            "Resolving cataloged exoplanet hosts inside the WCS sky footprint.",
+                            AstraComponents.svgIcon(AstraComponents.ICON_SKY_VISION, 26, "#42E8F5")
+                    ));
                     updateImageMetadataUi();
                     rerenderImage();
                     fitImageToCanvas();
+                    notifyFieldListeners();
                     if (img.hasValidWcs()) {
                         runIdentification();
                     } else {
                         resultsSummaryLabel.setText("No valid WCS coordinates in this image.");
-                        resultsSourceLabel.setText(img.wcsStatusMessage() + " Use 'Plate Solve (Astrometry.net)' with explicit consent.");
+                        resultsSourceLabel.setText(img.wcsStatusMessage());
+                        planetsBox.getChildren().setAll(AstraComponents.emptyState(
+                                "Astrometric Calibration Required",
+                                "Use 'Plate Solve (Astrometry.net)' on the left panel with explicit consent.",
+                                AstraComponents.svgIcon(AstraComponents.ICON_SKY_VISION, 26, "#F7C66F")
+                        ));
                         statusConsumer.accept("Sky Vision: Loaded " + img.fileName() + " (plate solving required).");
                     }
                 });
@@ -447,9 +523,7 @@ public class SkyVisionView extends BorderPane {
     }
 
     private void runIdentification() {
-        if (currentImage == null || !currentImage.hasValidWcs()) {
-            return;
-        }
+        if (currentImage == null || !currentImage.hasValidWcs()) return;
         double marginDeg;
         try {
             marginDeg = Math.max(0.0, Math.min(2.0, Double.parseDouble(marginField.getText().trim())));
@@ -472,18 +546,23 @@ public class SkyVisionView extends BorderPane {
                     if (res.matchedSystems().isEmpty()) {
                         resultsSummaryLabel.setText("0 confirmed exoplanet-hosting systems found in this field.");
                         selectedHost = null;
-                        planetsBox.getChildren().clear();
-                        hostDetailTitle.setText("No Catalog Matches in Field");
+                        hostDetailTitle.setText("No Catalog Matches");
                         searchMastBtn.setDisable(true);
+                        planetsBox.getChildren().setAll(AstraComponents.emptyState(
+                                "No Confirmed Exoplanets in Field",
+                                "NASA Exoplanet Archive (pscomppars) returned 0 host systems within this WCS footprint.",
+                                AstraComponents.svgIcon(AstraComponents.ICON_SKY_VISION, 26, "#91A6BF")
+                        ));
                     } else {
                         resultsSummaryLabel.setText(String.format(Locale.US,
-                                "%d Host System%s | %d Confirmed Exoplanet%s in Field",
+                                "%d Host System%s  \u2022  %d Confirmed Exoplanet%s",
                                 res.matchedSystems().size(), res.matchedSystems().size() == 1 ? "" : "s",
                                 res.totalPlanetsInField(), res.totalPlanetsInField() == 1 ? "" : "s"));
                         hostListView.getSelectionModel().select(0);
                     }
-                    resultsSourceLabel.setText(res.catalogSource() + " | Retrieved "
+                    resultsSourceLabel.setText(res.catalogSource() + "  |  "
                             + DateTimeFormatter.ISO_INSTANT.format(res.retrievedAt().atOffset(ZoneOffset.UTC)));
+                    notifyFieldListeners();
                     redrawCanvas();
                     statusConsumer.accept("Sky Vision: Matched " + res.matchedSystems().size()
                             + " host systems (" + res.totalPlanetsInField() + " exoplanets).");
@@ -512,7 +591,7 @@ public class SkyVisionView extends BorderPane {
         consentCheck.setWrapText(true);
 
         PasswordField apiKeyField = new PasswordField();
-        apiKeyField.setPromptText("Astrometry.net API key (or set ASTROMETRY_NET_API_KEY)");
+        apiKeyField.setPromptText("Astrometry.net API key (or ASTROMETRY_NET_API_KEY)");
         String envKey = AstrometryNetClient.resolveApiKey(null);
         if (!envKey.isBlank()) {
             apiKeyField.setText(envKey);
@@ -525,9 +604,7 @@ public class SkyVisionView extends BorderPane {
         dlg.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
 
         Optional<ButtonType> choice = dlg.showAndWait();
-        if (choice.isEmpty() || choice.get() != ButtonType.OK) {
-            return;
-        }
+        if (choice.isEmpty() || choice.get() != ButtonType.OK) return;
         if (!consentCheck.isSelected()) {
             statusConsumer.accept("Plate solve cancelled: explicit user consent checkbox was not selected.");
             return;
@@ -544,6 +621,7 @@ public class SkyVisionView extends BorderPane {
                 Platform.runLater(() -> {
                     this.currentImage = solved;
                     updateImageMetadataUi();
+                    notifyFieldListeners();
                     redrawCanvas();
                     runIdentification();
                 });
@@ -565,7 +643,7 @@ public class SkyVisionView extends BorderPane {
             try {
                 int count = skyVisionService.syncFullCatalogCache();
                 Platform.runLater(() -> {
-                    cacheCountLabel.setText("Cache: " + count + " confirmed planets (pscomppars)");
+                    cacheCountLabel.setText("Cache: " + count + " planets (pscomppars)");
                     statusConsumer.accept("Sky Vision: Cached " + count + " exoplanet records locally.");
                 });
             } catch (Exception ex) {
@@ -586,28 +664,25 @@ public class SkyVisionView extends BorderPane {
     private void updateImageMetadataUi() {
         if (currentImage == null) return;
         metaFileVal.setText(currentImage.fileName());
-        metaDimsVal.setText(currentImage.width() + " x " + currentImage.height() + " px (" + currentImage.format() + ")");
-        metaRangeVal.setText(String.format(Locale.US, "%.1f .. %.1f", currentImage.minVal(), currentImage.maxVal()));
+        metaDimsVal.setText(currentImage.width() + " \u00d7 " + currentImage.height() + " (" + currentImage.format() + ")");
 
         if (currentImage.hasValidWcs()) {
             WcsSolution wcs = currentImage.wcsSolution();
             SkyFootprint fp = wcs.computeFootprint();
             wcsStatusBadge.setText("WCS Verified");
-            wcsStatusBadge.getStyleClass().setAll("badge", "badge-success");
+            wcsStatusBadge.getStyleClass().setAll("badge-success");
             wcsCenterVal.setText(new SkyCoordinate(fp.centerRaDeg(), fp.centerDecDeg()).formatSexagesimal());
-            wcsFovVal.setText(String.format(Locale.US, "%.2f' x %.2f'", fp.fovWidthDeg() * 60.0, fp.fovHeightDeg() * 60.0));
-            wcsScaleVal.setText(String.format(Locale.US, "%.3f \"/px (PA %.1f\u00b0)", fp.pixelScaleArcsecPerPx(), fp.orientationDeg()));
-            wcsProjVal.setText(wcs.ctype1() + " / " + wcs.ctype2());
+            wcsFovVal.setText(String.format(Locale.US, "%.2f' \u00d7 %.2f'", fp.fovWidthDeg() * 60.0, fp.fovHeightDeg() * 60.0));
+            wcsScaleVal.setText(String.format(Locale.US, "%.3f \"/px", fp.pixelScaleArcsecPerPx()));
             wcsProvVal.setText(wcs.provenance());
             identifyBtn.setDisable(false);
             plateSolveBtn.setDisable(false);
         } else {
             wcsStatusBadge.setText("Plate Solve Required");
-            wcsStatusBadge.getStyleClass().setAll("badge", "badge-warning");
+            wcsStatusBadge.getStyleClass().setAll("badge-warning");
             wcsCenterVal.setText("Unknown");
             wcsFovVal.setText("Unknown");
             wcsScaleVal.setText("Unknown");
-            wcsProjVal.setText("None");
             wcsProvVal.setText("Unresolved");
             identifyBtn.setDisable(true);
             plateSolveBtn.setDisable(false);
@@ -651,12 +726,12 @@ public class SkyVisionView extends BorderPane {
         double cw = skyCanvas.getWidth();
         double ch = skyCanvas.getHeight();
         GraphicsContext gc = skyCanvas.getGraphicsContext2D();
-        gc.setFill(Color.web("#070B16"));
+        gc.setFill(Color.web("#050810"));
         gc.fillRect(0, 0, cw, ch);
 
         if (renderedFxImage == null || currentImage == null) {
-            gc.setFill(Color.web("#9CAFC5"));
-            gc.setFont(Font.font("System", 14));
+            gc.setFill(Color.web("#91A6BF"));
+            gc.setFont(Font.font("Inter", 14));
             gc.fillText("Upload a FITS, PNG, or JPEG telescope image to inspect sky coordinates and exoplanet hosts.", 40, ch * 0.5);
             return;
         }
@@ -666,12 +741,10 @@ public class SkyVisionView extends BorderPane {
         gc.setImageSmoothing(false);
         gc.drawImage(renderedFxImage, panX, panY, iw * zoom, ih * zoom);
 
-        // Coordinate grid
         if (gridCheck.isSelected() && currentImage.hasValidWcs()) {
             drawWcsGrid(gc, currentImage.wcsSolution(), iw, ih);
         }
 
-        // Host markers
         if (currentResult != null && !currentResult.matchedSystems().isEmpty()) {
             drawHostMarkers(gc, currentResult.matchedSystems(), ih);
         }
@@ -682,10 +755,8 @@ public class SkyVisionView extends BorderPane {
         double stepDeg = chooseGridStepDeg(Math.max(fp.fovWidthDeg(), fp.fovHeightDeg()));
         if (stepDeg <= 0) return;
 
-        gc.setStroke(Color.web("#38BDF8", 0.28));
+        gc.setStroke(Color.web("#42E8F5", 0.20));
         gc.setLineWidth(1.0);
-        gc.setFill(Color.web("#38BDF8", 0.78));
-        gc.setFont(Font.font("Consolas", 10));
 
         double decStart = Math.floor(fp.minDecDeg() / stepDeg) * stepDeg;
         for (double dec = decStart; dec <= fp.maxDecDeg() + stepDeg; dec += stepDeg) {
@@ -695,9 +766,7 @@ public class SkyVisionView extends BorderPane {
                 double ra = fp.centerRaDeg() + (i - 8) * (fp.fovWidthDeg() * 0.1);
                 try {
                     PixelCoordinate p = wcs.skyToPixel(ra, dec);
-                    double cx = panX + p.x() * zoom;
-                    double cy = panY + (ih - 1.0 - p.y()) * zoom;
-                    pts.add(new double[]{cx, cy});
+                    pts.add(new double[]{panX + p.x() * zoom, panY + (ih - 1.0 - p.y()) * zoom});
                 } catch (IllegalArgumentException ignored) {
                 }
             }
@@ -713,9 +782,7 @@ public class SkyVisionView extends BorderPane {
                 if (dec < -90 || dec > 90) continue;
                 try {
                     PixelCoordinate p = wcs.skyToPixel(ra, dec);
-                    double cx = panX + p.x() * zoom;
-                    double cy = panY + (ih - 1.0 - p.y()) * zoom;
-                    pts.add(new double[]{cx, cy});
+                    pts.add(new double[]{panX + p.x() * zoom, panY + (ih - 1.0 - p.y()) * zoom});
                 } catch (IllegalArgumentException ignored) {
                 }
             }
@@ -724,17 +791,26 @@ public class SkyVisionView extends BorderPane {
     }
 
     private void drawHostMarkers(GraphicsContext gc, List<ExoplanetHostSystem> systems, double ih) {
-        List<double[]> placedLabels = new ArrayList<>();
-        gc.setFont(Font.font("System", FontWeight.BOLD, 11));
+        List<double[]> placedBoxes = new ArrayList<>();
+        gc.setFont(Font.font("JetBrains Mono", FontWeight.BOLD, 11));
 
         for (ExoplanetHostSystem sys : systems) {
             double cx = panX + sys.pixelX() * zoom;
             double cy = panY + (ih - 1.0 - sys.pixelY()) * zoom;
             boolean isSelected = selectedHost != null && selectedHost.hostName().equals(sys.hostName());
+            boolean isHovered = hoveredHost != null && hoveredHost.hostName().equals(sys.hostName());
 
-            Color ringColor = isSelected ? Color.web("#FBBF24")
-                    : (sys.inImageBounds() ? Color.web("#34D399") : Color.web("#818CF8"));
-            double r = isSelected ? 13.0 : 9.0;
+            Color ringColor = isSelected ? Color.web("#F7C66F")
+                    : (isHovered ? Color.web("#A78BFA")
+                    : (sys.inImageBounds() ? Color.web("#42E8F5") : Color.web("#A78BFA", 0.7)));
+            double r = isSelected ? 13.0 : (isHovered ? 11.0 : 8.5);
+
+            if (isSelected) {
+                double pulseR = r + 5.0 + 2.5 * Math.sin(pulsePhase);
+                gc.setStroke(Color.web("#A78BFA", 0.55));
+                gc.setLineWidth(1.4);
+                gc.strokeOval(cx - pulseR, cy - pulseR, 2 * pulseR, 2 * pulseR);
+            }
 
             gc.setStroke(ringColor);
             gc.setLineWidth(isSelected ? 2.4 : 1.7);
@@ -745,26 +821,50 @@ public class SkyVisionView extends BorderPane {
             gc.strokeLine(cx, cy + r - 2, cx, cy + r + 4);
 
             String label = sys.hostName() + " (" + sys.planetCount() + ")";
-            double lx = cx + r + 5;
-            double ly = cy + 4;
-            boolean overlaps = declutterCheck.isSelected() && !isSelected && placedLabels.stream()
-                    .anyMatch(p -> Math.abs(p[0] - lx) < 95 && Math.abs(p[1] - ly) < 16);
+            double labelW = label.length() * 6.8 + 10;
+            double labelH = 16;
 
-            if (!overlaps) {
-                placedLabels.add(new double[]{lx, ly});
-                gc.setFill(Color.web("#0B1020", 0.78));
-                gc.fillRoundRect(lx - 3, ly - 11, label.length() * 6.5 + 8, 15, 4, 4);
+            // Try 4 quadrant offsets for smart collision-free label placement
+            double[][] candidates = {
+                    {cx + r + 6, cy + 4},
+                    {cx - r - labelW - 4, cy + 4},
+                    {cx + r + 6, cy - r - 2},
+                    {cx + r + 6, cy + r + 12}
+            };
+            double chosenX = candidates[0][0];
+            double chosenY = candidates[0][1];
+            boolean foundSpot = false;
+            for (double[] cand : candidates) {
+                double bx = cand[0];
+                double by = cand[1];
+                boolean collides = declutterCheck.isSelected() && !isSelected && !isHovered && placedBoxes.stream()
+                        .anyMatch(p -> Math.abs(p[0] - bx) < (p[2] + labelW) * 0.52 && Math.abs(p[1] - by) < 17);
+                if (!collides) {
+                    chosenX = bx;
+                    chosenY = by;
+                    foundSpot = true;
+                    break;
+                }
+            }
+
+            if (foundSpot || isSelected || isHovered || !declutterCheck.isSelected()) {
+                placedBoxes.add(new double[]{chosenX, chosenY, labelW, labelH});
+                gc.setFill(Color.web("#070B14", 0.84));
+                gc.fillRoundRect(chosenX - 4, chosenY - 12, labelW, labelH, 5, 5);
+                gc.setStroke(ringColor.deriveColor(0, 1, 1, 0.45));
+                gc.setLineWidth(0.9);
+                gc.strokeRoundRect(chosenX - 4, chosenY - 12, labelW, labelH, 5, 5);
                 gc.setFill(ringColor);
-                gc.fillText(label, lx + 1, ly);
+                gc.fillText(label, chosenX + 1, chosenY);
             }
         }
     }
 
-    private void selectNearestHostAtCanvas(double canvasX, double canvasY) {
-        if (currentImage == null || currentResult == null) return;
+    private ExoplanetHostSystem findNearestHostAtCanvas(double canvasX, double canvasY, double maxRadius) {
+        if (currentImage == null || currentResult == null) return null;
         double ih = currentImage.height();
         ExoplanetHostSystem best = null;
-        double bestDist = 22.0;
+        double bestDist = maxRadius;
         for (ExoplanetHostSystem sys : currentResult.matchedSystems()) {
             double cx = panX + sys.pixelX() * zoom;
             double cy = panY + (ih - 1.0 - sys.pixelY()) * zoom;
@@ -774,8 +874,23 @@ public class SkyVisionView extends BorderPane {
                 best = sys;
             }
         }
-        if (best != null) {
-            hostListView.getSelectionModel().select(best);
+        return best;
+    }
+
+    private void updateMarkerHover(double canvasX, double canvasY, double screenX, double screenY) {
+        ExoplanetHostSystem hit = findNearestHostAtCanvas(canvasX, canvasY, 18.0);
+        if (hit != hoveredHost) {
+            hoveredHost = hit;
+            redrawCanvas();
+        }
+        if (hit != null) {
+            markerTooltip.setText(String.format(Locale.US,
+                    "%s  (%d confirmed exoplanet%s)\nJ2000: %s\nClick marker to inspect system",
+                    hit.hostName(), hit.planetCount(), hit.planetCount() == 1 ? "" : "s",
+                    new SkyCoordinate(hit.raDeg(), hit.decDeg()).formatSexagesimal()));
+            markerTooltip.show(skyCanvas, screenX + 14, screenY + 14);
+        } else {
+            markerTooltip.hide();
         }
     }
 
@@ -787,30 +902,11 @@ public class SkyVisionView extends BorderPane {
                 + (sys.gaiaId() != null ? " | " + sys.gaiaId() : ""));
         hostStellarVal.setText(String.format(Locale.US, "R*=%.2f R\u2609 | M*=%.2f M\u2609 | Teff=%.0f K",
                 sys.stellarRadiusSolar(), sys.stellarMassSolar(), sys.stellarTeffK()));
-        hostMatchVal.setText(sys.matchConfidence() + " (+/-" + sys.positionalUncertaintyArcsec() + "\")");
+        hostMatchVal.setText(sys.matchConfidence() + " (\u00b1" + sys.positionalUncertaintyArcsec() + "\")");
 
         planetsBox.getChildren().clear();
         for (CatalogExoplanet pl : sys.planets()) {
-            VBox card = new VBox(4);
-            card.getStyleClass().add("card-subtle");
-            Label name = new Label(pl.planetName());
-            name.setStyle("-fx-font-weight: bold; -fx-text-fill: #34D399;");
-
-            String props = String.format(Locale.US,
-                    "Rp: %s  |  Mp: %s\nPeriod: %s  |  a: %s  |  Teq: %s\nDiscovered: %s (%s)\nRef: %s",
-                    fmtVal(pl.planetRadiusEarth(), pl.planetRadiusErr(), "R\u2295"),
-                    fmtVal(pl.planetMassEarth(), pl.planetMassErr(), "M\u2295"),
-                    fmtVal(pl.orbitalPeriodDays(), pl.orbitalPeriodErr(), "d"),
-                    fmtVal(pl.semiMajorAxisAu(), pl.semiMajorAxisErr(), "AU"),
-                    Double.isFinite(pl.equilibriumTempK()) ? String.format(Locale.US, "%.0f K", pl.equilibriumTempK()) : "—",
-                    pl.discoveryMethod() != null ? pl.discoveryMethod() : "—",
-                    pl.discoveryYear() != null ? pl.discoveryYear().toString() : "—",
-                    pl.reference());
-            Label body = new Label(props);
-            body.setWrapText(true);
-            body.getStyleClass().add("muted-text");
-            card.getChildren().addAll(name, body);
-            planetsBox.getChildren().add(card);
+            planetsBox.getChildren().add(AstraComponents.planetCard(pl, sys.hostName()));
         }
 
         searchMastBtn.setDisable(false);
@@ -892,21 +988,20 @@ public class SkyVisionView extends BorderPane {
 
         if (ix >= 0 && ix < currentImage.width() && iy >= 0 && iy < currentImage.height()) {
             double val = currentImage.getPixelIntensity(ix, iy);
-            cursorPixelLabel.setText(String.format(Locale.US, "px (%d, %d) | val=%.2f", ix, iy, val));
+            cursorPixelLabel.setText(String.format(Locale.US, "px (%d, %d) | %.1f", ix, iy, val));
             if (currentImage.hasValidWcs()) {
                 try {
                     SkyCoordinate sc = currentImage.wcsSolution().pixelToSky(x, yFits);
-                    cursorSkyLabel.setText(sc.formatSexagesimal()
-                            + String.format(Locale.US, " (%.4f\u00b0, %.4f\u00b0)", sc.raDeg(), sc.decDeg()));
+                    cursorSkyLabel.setText(sc.formatSexagesimal());
                 } catch (IllegalArgumentException ex) {
                     cursorSkyLabel.setText("Outside projection");
                 }
             } else {
-                cursorSkyLabel.setText("Uncalibrated (No WCS)");
+                cursorSkyLabel.setText("Uncalibrated");
             }
         } else {
-            cursorPixelLabel.setText("Pixel: outside image");
-            cursorSkyLabel.setText("J2000 Sky: —");
+            cursorPixelLabel.setText("px: outside");
+            cursorSkyLabel.setText("J2000: —");
         }
     }
 
@@ -924,13 +1019,5 @@ public class SkyVisionView extends BorderPane {
             if (s >= raw) return s;
         }
         return 5.0;
-    }
-
-    private static String fmtVal(double val, double err, String unit) {
-        if (!Double.isFinite(val)) return "—";
-        if (Double.isFinite(err)) {
-            return String.format(Locale.US, "%.3f +/- %.3f %s", val, err, unit);
-        }
-        return String.format(Locale.US, "%.3f %s", val, unit);
     }
 }

@@ -20,9 +20,14 @@ public class SettingsView extends VBox {
         showSymbolsCheck.setSelected(state.isShowChartSymbols());
         showSymbolsCheck.setOnAction(e -> state.setShowChartSymbols(showSymbolsCheck.isSelected()));
 
-        VBox displayCard = AstraComponents.sectionCard(
-                "Scientific Visualization Preferences",
+        CheckBox reducedMotionCheck = new CheckBox("Reduced Motion (disable workspace fade transitions and Sky Vision selection pulse)");
+        reducedMotionCheck.setSelected(state.isReducedMotion());
+        reducedMotionCheck.setOnAction(e -> state.setReducedMotion(reducedMotionCheck.isSelected()));
+
+        VBox displayCard = AstraComponents.featuredCard(
+                "Scientific Visualization & Accessibility Preferences",
                 showSymbolsCheck,
+                reducedMotionCheck,
                 new Label("Peak-Preserving Min/Max Bucket Downsampling is always active to guarantee narrow 1-2 cadence transit dips remain visible.")
         );
 

@@ -53,9 +53,12 @@ public class DataExplorerView extends VBox {
         setPadding(new Insets(16));
 
         // Top Zoom & Pan Toolbar
-        HBox toolbar = new HBox(8);
+        FlowPane toolbar = new FlowPane(8, 8);
         toolbar.getStyleClass().add("card-subtle");
         toolbar.setAlignment(Pos.CENTER_LEFT);
+
+        Label rangeLbl = new Label("BJD Range:");
+        rangeLbl.setMinWidth(Region.USE_PREF_SIZE);
 
         minBjdField.setPrefWidth(120);
         minBjdField.setPromptText("Min BJD");
@@ -64,38 +67,42 @@ public class DataExplorerView extends VBox {
 
         Button applyBtn = new Button("Apply BJD Range");
         applyBtn.getStyleClass().add("btn-secondary");
+        applyBtn.setMinWidth(Region.USE_PREF_SIZE);
         applyBtn.setOnAction(e -> applyCustomRange());
 
         Button zoomInBtn = new Button("Zoom In (+)");
         zoomInBtn.getStyleClass().add("btn-secondary");
+        zoomInBtn.setMinWidth(Region.USE_PREF_SIZE);
         zoomInBtn.setOnAction(e -> scaleTimeRange(0.5));
 
         Button zoomOutBtn = new Button("Zoom Out (-)");
         zoomOutBtn.getStyleClass().add("btn-secondary");
+        zoomOutBtn.setMinWidth(Region.USE_PREF_SIZE);
         zoomOutBtn.setOnAction(e -> scaleTimeRange(2.0));
 
         Button panLeftBtn = new Button("◀ Pan Left");
         panLeftBtn.getStyleClass().add("btn-secondary");
+        panLeftBtn.setMinWidth(Region.USE_PREF_SIZE);
         panLeftBtn.setOnAction(e -> shiftTimeRange(-0.25));
 
         Button panRightBtn = new Button("Pan Right ▶");
         panRightBtn.getStyleClass().add("btn-secondary");
+        panRightBtn.setMinWidth(Region.USE_PREF_SIZE);
         panRightBtn.setOnAction(e -> shiftTimeRange(0.25));
 
         Button resetBtn = new Button("Full Baseline");
         resetBtn.getStyleClass().add("btn-primary");
+        resetBtn.setMinWidth(Region.USE_PREF_SIZE);
         resetBtn.setOnAction(e -> resetFullTimeRange());
-
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
 
         Button nextBtn = new Button("Signal Processing →");
         nextBtn.getStyleClass().add("btn-secondary");
+        nextBtn.setMinWidth(Region.USE_PREF_SIZE);
         nextBtn.setOnAction(e -> onNextStage.run());
 
         toolbar.getChildren().addAll(
-                new Label("BJD Range:"), minBjdField, maxBjdField, applyBtn,
-                zoomInBtn, zoomOutBtn, panLeftBtn, panRightBtn, resetBtn, spacer, nextBtn
+                rangeLbl, minBjdField, maxBjdField, applyBtn,
+                zoomInBtn, zoomOutBtn, panLeftBtn, panRightBtn, resetBtn, nextBtn
         );
 
         // Charts
