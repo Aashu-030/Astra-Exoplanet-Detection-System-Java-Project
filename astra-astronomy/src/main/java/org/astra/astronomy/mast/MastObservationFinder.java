@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,11 +42,26 @@ public class MastObservationFinder {
             String obsId,
             String targetName,
             String dataUri,
-            String suggestedFileName
+            String suggestedFileName,
+            double tExptimeSeconds,
+            double durationDays,
+            String sectorOrQuarter
     ) {
+        public MastTimeSeriesObservation(
+                String obsCollection,
+                String obsId,
+                String targetName,
+                String dataUri,
+                String suggestedFileName
+        ) {
+            this(obsCollection, obsId, targetName, dataUri, suggestedFileName, Double.NaN, Double.NaN, "—");
+        }
+
         @Override
         public String toString() {
-            return obsCollection + " | " + targetName + " | " + suggestedFileName;
+            String dur = Double.isFinite(durationDays) ? String.format(Locale.US, " | %.1fd", durationDays) : "";
+            String exp = Double.isFinite(tExptimeSeconds) ? String.format(Locale.US, " | %.0fs", tExptimeSeconds) : "";
+            return obsCollection + " (" + sectorOrQuarter + ") | " + targetName + dur + exp + " | " + suggestedFileName;
         }
     }
 
@@ -64,15 +80,28 @@ public class MastObservationFinder {
      */
     public List<MastTimeSeriesObservation> findTimeSeriesObservations(double raDeg, double decDeg)
             throws IOException, InterruptedException {
+        return findTimeSeriesObservations(raDeg, decDeg, null);
+    }
+
+    /**
+     * Searches MAST CAOM within {@code 0.008 deg (~28.8 arcsec)} of {@code (raDeg, decDeg)}
+     * for Kepler/K2/TESS {@code timeseries} FITS products, with cancellation support.
+     */
+    public List<MastTimeSeriesObservation> findTimeSeriesObservations(
+            double raDeg, double decDeg, AtomicBoolean cancelFlag)
+            throws IOException, InterruptedException {
+        if (cancelFlag != null && cancelFlag.get()) {
+            throw new InterruptedException("MAST search cancelled by user.");
+        }
         String requestJson = String.format(Locale.US,
                 "{\"service\":\"Mast.Caom.Cone\",\"params\":{\"ra\":%.6f,\"dec\":%.6f,\"radius\":0.008},"
-                        + "\"format\":\"json\",\"pagesize\":50,\"page\":1}",
+                        + "\"format\":\"json\",\"pagesize\":30,\"page\":1}",
                 raDeg, decDeg);
         String body = "request=" + URLEncoder.encode(requestJson, StandardCharsets.UTF_8);
 
         URI uri = SecureNetworkPolicy.validateTargetUri(URI.create(MAST_INVOKE_ENDPOINT));
         HttpRequest req = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(25))
+                .timeout(Duration.ofSeconds(45))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("User-Agent", "ASTRA-SkyVision/1.0")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
@@ -114,7 +143,13 @@ public class MastObservationFinder {
             int slash = dataUrl.lastIndexOf('/');
             String rawName = slash >= 0 ? dataUrl.substring(slash + 1) : (obsId + ".fits");
             String safeName = SecurePathValidator.validateFileName(rawName, Set.of("fits", "gz"));
-            results.add(new MastTimeSeriesObservation(collection, obsId, target != null ? target : obsId, dataUrl, safeName));
+            double exptime = extractNumber(obj, "t_exptime");
+            double tMin = extractNumber(obj, "t_min");
+            double tMax = extractNumber(obj, "t_max");
+            double durDays = (Double.isFinite(tMin) && Double.isFinite(tMax) && tMax > tMin) ? (tMax - tMin) : Double.NaN;
+            String secQ = inferSectorOrQuarter(collection, obsId, safeName);
+            results.add(new MastTimeSeriesObservation(
+                    collection, obsId, target != null ? target : obsId, dataUrl, safeName, exptime, durDays, secQ));
         }
 
         log.info("MAST CAOM cone search at ({}, {}) found {} compatible time-series FITS products.", raDeg, decDeg, results.size());
@@ -122,13 +157,26 @@ public class MastObservationFinder {
     }
 
     /**
-     * Downloads a MAST {@code dataURI} product securely into {@code destinationDirectory}.
+     * Downloads a MAST {@code dataURI} product securely into {@code destinationDirectory},
+     * reusing a previously cached valid file if present.
      */
     public Path downloadProduct(MastTimeSeriesObservation obs, Path destinationDirectory)
             throws IOException, InterruptedException {
+        return downloadProduct(obs, destinationDirectory, null);
+    }
+
+    public Path downloadProduct(MastTimeSeriesObservation obs, Path destinationDirectory, AtomicBoolean cancelFlag)
+            throws IOException, InterruptedException {
+        if (cancelFlag != null && cancelFlag.get()) {
+            throw new InterruptedException("MAST download cancelled by user.");
+        }
         Files.createDirectories(destinationDirectory);
         String safeFile = SecurePathValidator.validateFileName(obs.suggestedFileName(), Set.of("fits", "gz"));
         Path destPath = SecurePathValidator.resolveSecureChild(destinationDirectory, safeFile);
+        if (Files.isRegularFile(destPath) && Files.size(destPath) > 2880) {
+            log.info("Using cached MAST time-series FITS: {}", destPath);
+            return destPath;
+        }
 
         String encodedUri = URLEncoder.encode(obs.dataUri(), StandardCharsets.UTF_8);
         URI downloadUri = SecureNetworkPolicy.validateTargetUri(URI.create(MAST_DOWNLOAD_ENDPOINT + encodedUri));
@@ -168,5 +216,32 @@ public class MastObservationFinder {
     private static String extractField(String jsonObj, String field) {
         Matcher m = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*\"([^\"]*)\"").matcher(jsonObj);
         return m.find() ? m.group(1) : null;
+    }
+
+    private static double extractNumber(String jsonObj, String field) {
+        Matcher m = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*([0-9eE.+\\-]+)").matcher(jsonObj);
+        if (m.find()) {
+            try {
+                return Double.parseDouble(m.group(1));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return Double.NaN;
+    }
+
+    private static String inferSectorOrQuarter(String collection, String obsId, String fileName) {
+        String s = (obsId != null ? obsId : "") + " " + (fileName != null ? fileName : "");
+        Matcher mTess = Pattern.compile("(?i)s0*(\\d{1,4})").matcher(s);
+        if ("TESS".equalsIgnoreCase(collection) && mTess.find()) {
+            return "Sector " + mTess.group(1);
+        }
+        Matcher mKep = Pattern.compile("(\\d{9,13})_llc").matcher(s);
+        if ("KEPLER".equalsIgnoreCase(collection) && mKep.find()) {
+            return "Kepler LC";
+        }
+        if ("K2".equalsIgnoreCase(collection)) {
+            return "K2 Campaign";
+        }
+        return collection;
     }
 }

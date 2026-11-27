@@ -58,6 +58,7 @@ public class AstraDesktopApp extends Application {
             "Modeling & Vetting",
             "Results & Export",
             "Sky Vision",
+            "Planet Explorer",
             "Settings"
     );
 
@@ -79,6 +80,7 @@ public class AstraDesktopApp extends Application {
     private TransitModelingVettingView modelingVettingView;
     private ResultsExportView resultsExportView;
     private SkyVisionView skyVisionView;
+    private PlanetExplorerView planetExplorerView;
     private SettingsView settingsView;
 
     @Override
@@ -120,7 +122,9 @@ public class AstraDesktopApp extends Application {
         skyVisionView.addFieldListener(this::refreshHeaderAndStepper);
         boolean openSkyVision = rawArgs.contains("--sky-vision")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="));
-        selectWorkspace(openSkyVision ? 7 : 0);
+        boolean openPlanetExplorer = rawArgs.contains("--planet-explorer")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="));
+        selectWorkspace(openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0));
 
         // Auto-load authentic Kepler-10 (KIC 11904151 Q2) observation if present
         Path kepler10Q2 = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits");
@@ -139,16 +143,20 @@ public class AstraDesktopApp extends Application {
 
         boolean verifyAndExit = rawArgs.contains("--verify-and-exit")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-and-exit="))
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="));
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="));
         String screenshotDirArg = rawArgs.stream()
                 .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit=")
-                        || a.startsWith("--capture-skyvision="))
+                        || a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer="))
                 .findFirst().orElse(null);
 
         if (verifyAndExit || screenshotDirArg != null) {
-            if (rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="))) {
-                String outFile = rawArgs.stream().filter(a -> a.startsWith("--capture-skyvision="))
-                        .findFirst().orElse("").substring("--capture-skyvision=".length());
+            if (rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer="))) {
+                String outFile = rawArgs.stream()
+                        .filter(a -> a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer="))
+                        .findFirst().orElse("");
+                outFile = outFile.substring(outFile.indexOf('=') + 1);
+                final String finalOutFile = outFile;
                 new Thread(() -> {
                     try {
                         Thread.sleep(6000);
@@ -164,7 +172,7 @@ public class AstraDesktopApp extends Application {
                                         bi.setRGB(x, y, pr.getArgb(x, y));
                                     }
                                 }
-                                Path p = Path.of(outFile);
+                                Path p = Path.of(finalOutFile);
                                 Files.createDirectories(p.getParent());
                                 ImageIO.write(bi, "png", p.toFile());
                                 System.out.println("SKY_VISION_SCREENSHOT_SAVED: " + p
@@ -221,11 +229,19 @@ public class AstraDesktopApp extends Application {
                     selectWorkspace(1);
                 }
         );
+        planetExplorerView = new PlanetExplorerView(
+                () -> primaryStage,
+                this::setStatus,
+                fitsPath -> {
+                    loadFits(fitsPath, true);
+                    selectWorkspace(1);
+                }
+        );
         settingsView = new SettingsView(state);
 
         views.addAll(List.of(
                 dashboardView, dataExplorerView, signalProcessingView, transitDetectionView,
-                planetCharacterizationView, modelingVettingView, resultsExportView, skyVisionView, settingsView
+                planetCharacterizationView, modelingVettingView, resultsExportView, skyVisionView, planetExplorerView, settingsView
         ));
         contentHost.getChildren().addAll(views);
     }
@@ -279,11 +295,11 @@ public class AstraDesktopApp extends Application {
                 AstraComponents.ICON_PREPROCESS, AstraComponents.ICON_DETECTION,
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_VETTING,
                 AstraComponents.ICON_EXPORT, AstraComponents.ICON_SKY_VISION,
-                AstraComponents.ICON_SETTINGS
+                AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_SETTINGS
         };
 
         for (int i = 0; i < navLabels.size(); i++) {
-            if (i == 0 || i == 7 || i == 8) {
+            if (i == 0 || i == 7 || i == 9) {
                 String grp = (i == 0) ? "TELEMETRY & TRANSITS" : (i == 7 ? "IMAGING & CATALOG" : "SYSTEM");
                 Label grpLbl = new Label(grp);
                 grpLbl.getStyleClass().add("nav-group-label");
@@ -331,10 +347,12 @@ public class AstraDesktopApp extends Application {
 
         Button importBtn = new Button("Import FITS");
         importBtn.getStyleClass().add("btn-secondary");
+        importBtn.setMinWidth(Region.USE_PREF_SIZE);
         importBtn.setOnAction(e -> openFitsDialog());
 
         Button runBtn = new Button("Run Full Analysis");
         runBtn.getStyleClass().add("btn-primary");
+        runBtn.setMinWidth(Region.USE_PREF_SIZE);
         runBtn.setOnAction(e -> runFullPipelineOnCurrentTarget());
 
         header.getChildren().addAll(headerWorkspaceTitle, headerTargetBadge, headerStatusBadge, spacer, importBtn, runBtn);
@@ -536,7 +554,9 @@ public class AstraDesktopApp extends Application {
     }
 
     private void setStatus(String msg) {
-        bottomStatusLabel.setText(msg);
+        if (bottomStatusLabel != null) {
+            bottomStatusLabel.setText(msg);
+        }
     }
 
     private void runAutomatedVerification(Scene scene, boolean verifyAndExit, String screenshotDirArg) {

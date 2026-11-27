@@ -57,6 +57,17 @@ public class SkyVisionCatalogClient {
     private volatile List<CatalogRow> cachedFullCatalog;
     private volatile Instant cacheLoadedAt;
 
+    public record CatalogPlanetRecord(
+            CatalogExoplanet planet,
+            String ticId,
+            String gaiaId,
+            double stellarRadiusSolar,
+            double stellarMassSolar,
+            double stellarTeffK,
+            double stellarDistancePc
+    ) {
+    }
+
     public record CatalogQueryOutcome(
             List<ExoplanetHostSystem> hostSystems,
             int totalPlanetsInField,
@@ -181,6 +192,87 @@ public class SkyVisionCatalogClient {
 
     public Instant getCacheLastSyncedAt() {
         return cacheLoadedAt;
+    }
+
+    /**
+     * Returns all cataloged exoplanets from the local cache (or syncs from NASA TAP if {@code syncIfMissing} is true).
+     */
+    public List<CatalogPlanetRecord> getAllCatalogRecords(boolean syncIfMissing)
+            throws IOException, InterruptedException {
+        if (!loadLocalCacheIfPresent() && syncIfMissing) {
+            syncFullCatalogCache();
+        }
+        List<CatalogRow> rows = cachedFullCatalog;
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<CatalogPlanetRecord> out = new ArrayList<>(rows.size());
+        for (CatalogRow r : rows) {
+            out.add(new CatalogPlanetRecord(
+                    r.planet(), r.ticId(), r.gaiaId(),
+                    r.stellarRadiusSolar(), r.stellarMassSolar(),
+                    r.stellarTeffK(), r.stellarDistancePc()
+            ));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Filters catalog records by text query (planet, host, TIC, Gaia, method) and optional physical bounds.
+     */
+    public static List<CatalogPlanetRecord> filterCatalogRecords(
+            List<CatalogPlanetRecord> records,
+            String query,
+            String methodFilter,
+            Double minRadiusEarth,
+            Double maxRadiusEarth,
+            Double minMassEarth,
+            Double maxMassEarth,
+            Double minPeriodDays,
+            Double maxPeriodDays,
+            Integer minYear,
+            Integer maxYear,
+            Double minTeqK,
+            Double maxTeqK
+    ) {
+        if (records == null || records.isEmpty()) {
+            return List.of();
+        }
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String mf = (methodFilter == null || methodFilter.isBlank() || "All Methods".equalsIgnoreCase(methodFilter))
+                ? "" : methodFilter.trim().toLowerCase(Locale.ROOT);
+
+        List<CatalogPlanetRecord> out = new ArrayList<>();
+        for (CatalogPlanetRecord rec : records) {
+            CatalogExoplanet p = rec.planet();
+            if (!q.isEmpty()) {
+                boolean textMatch = p.planetName().toLowerCase(Locale.ROOT).contains(q)
+                        || p.hostName().toLowerCase(Locale.ROOT).contains(q)
+                        || (rec.ticId() != null && rec.ticId().toLowerCase(Locale.ROOT).contains(q))
+                        || (rec.gaiaId() != null && rec.gaiaId().toLowerCase(Locale.ROOT).contains(q))
+                        || (p.discoveryMethod() != null && p.discoveryMethod().toLowerCase(Locale.ROOT).contains(q));
+                if (!textMatch) continue;
+            }
+            if (!mf.isEmpty() && (p.discoveryMethod() == null || !p.discoveryMethod().toLowerCase(Locale.ROOT).equals(mf))) {
+                continue;
+            }
+            if (!inRange(p.planetRadiusEarth(), minRadiusEarth, maxRadiusEarth)) continue;
+            if (!inRange(p.planetMassEarth(), minMassEarth, maxMassEarth)) continue;
+            if (!inRange(p.orbitalPeriodDays(), minPeriodDays, maxPeriodDays)) continue;
+            if (!inRange(p.equilibriumTempK(), minTeqK, maxTeqK)) continue;
+            if (minYear != null && (p.discoveryYear() == null || p.discoveryYear() < minYear)) continue;
+            if (maxYear != null && (p.discoveryYear() == null || p.discoveryYear() > maxYear)) continue;
+            out.add(rec);
+        }
+        return out;
+    }
+
+    private static boolean inRange(double val, Double min, Double max) {
+        if (min == null && max == null) return true;
+        if (!Double.isFinite(val)) return false;
+        if (min != null && val < min) return false;
+        if (max != null && val > max) return false;
+        return true;
     }
 
     static String buildSpatialWhereClause(SkyFootprint fp, double marginDeg) {

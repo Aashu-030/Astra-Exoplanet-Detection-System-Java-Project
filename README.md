@@ -14,7 +14,7 @@ ASTRA is built as a modular Maven application separating numerical methods, arch
 * **`astra-astronomy`**: NASA MAST archive retrieval, FITS file ingestion (via `nom-tam-fits`), astronomical metadata handling, and NASA Exoplanet Archive TAP API integration.
 * **`astra-validation`**: Synthetic light-curve generation, algorithm benchmarks, injection-recovery experiments, and scientific regression testing.
 * **`astra-storage`**: PostgreSQL persistence, analysis runs, transit candidate records, and experiment metadata.
-* **`astra-desktop`**: Modern dark-mode ASTRA NEXUS JavaFX research workstation (`#070B14` / `#0B1220` / `#111B2E` design system in `astra-dark.css`, bundled Space Grotesk / Inter / JetBrains Mono fonts, reusable `AstraComponents` including `planetCard`, centralized `AstraState`, off-FX-thread `ScientificAnalysisService`, and 9 modular workspaces including **Sky Vision**).
+* **`astra-desktop`**: Modern dark-mode ASTRA NEXUS JavaFX research workstation (`#070B14` / `#0B1220` / `#111B2E` design system in `astra-dark.css`, bundled Space Grotesk / Inter / JetBrains Mono fonts, reusable `AstraComponents` including `planetCard`, centralized `AstraState`, off-FX-thread `ScientificAnalysisService`, and 10 modular workspaces including **Sky Vision** and **Planet Explorer**).
 * **`astra-cli`**: Headless CLI entry point for reproducible batch processing, HPC execution, and automated scientific pipelines.
 
 ---

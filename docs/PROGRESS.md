@@ -1,6 +1,19 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1, 1.5, 2, 3A, 3B, 3C, 4A, 4B, 4C, 4D, 4E, 4F, 4G & Phase 4H Completed
+## Milestone Status: Phase 1–4H & Phase 5A Completed
+
+### Phase 5A: Dynamic Astronomical Intelligence, Target Discovery & Automated Analysis [COMPLETED]
+1. **Planet Explorer Workspace (`astra-desktop`, `astra-astronomy`)**:
+   - Added `PlanetExplorerView` (10th workspace in `AstraDesktopApp`) with searchable/filterable access to the full cached/live NASA Exoplanet Archive `pscomppars` catalog (dynamically reporting actual synced count, e.g. `6,470 Confirmed Exoplanets`), multi-planet sibling summaries, `PlanetCard` inspector, and dynamic NASA MAST observation discovery (`MastObservationFinder` for Kepler/K2/TESS).
+2. **Multi-Observation, Multi-Planet & 12-Stage Automated Pipeline (`astra-core`, `astra-validation`)**:
+   - Implemented `MultiObservationCombiner` (preserving segment boundaries, time systems, uncertainties, and cadence checks across quarters/sectors) and `MultiPlanetSearchEngine` (iterative blind BLS + transit masking + harmonic/alias rejection).
+   - Implemented `AutomatedSystemAnalysisEngine` (12-stage blind workflow from MAST discovery through vetting and post-hoc catalog comparison) and bounded `BatchAnalysisRunner` (1–15 targets, concurrency 1–3, per-target error isolation, CSV export).
+3. **Expanded Validation & Full Reactor Verification**:
+   - Added `Phase5AValidationTest`: verified offline filtering across `6,470` catalog records, 2-quarter synthetic multi-planet recovery (`P=1.45 d` + `P=3.30 d`), live MAST discovery + automated blind analysis on `K2-18`, and a 4-target bounded batch run (`Kepler-10`, `HAT-P-7`, `TrES-2`, plus error isolation).
+   - Visually verified `PlanetExplorerView` in `docs/screenshots/nexus/13_planet_explorer.png`.
+   - `.\mvnw.cmd clean test install` passed across all 7 modules (**89 JUnit tests passed**, 0 failures, 0 errors, 0 skipped: `astra-core` 41, `astra-astronomy` 26, `astra-validation` 13, `astra-desktop` 1, `astra-cli` 8).
+
+---
 
 ### Phase 4H: Sky Vision Finalization & Real-World Image Intelligence [COMPLETED]
 1. **Unfamiliar Real Astronomical Fields & Astropy WCS Verification (`astra-astronomy`)**:
