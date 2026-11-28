@@ -59,6 +59,7 @@ public class AstraDesktopApp extends Application {
             "Results & Export",
             "Sky Vision",
             "Planet Explorer",
+            "Survey Intelligence",
             "Settings"
     );
 
@@ -81,6 +82,7 @@ public class AstraDesktopApp extends Application {
     private ResultsExportView resultsExportView;
     private SkyVisionView skyVisionView;
     private PlanetExplorerView planetExplorerView;
+    private SurveyIntelligenceView surveyIntelligenceView;
     private SettingsView settingsView;
 
     @Override
@@ -124,7 +126,12 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="));
         boolean openPlanetExplorer = rawArgs.contains("--planet-explorer")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="));
-        selectWorkspace(openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0));
+        boolean openSurveyIntelligence = rawArgs.contains("--survey-intelligence")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="));
+        selectWorkspace(openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0)));
+        if (openSurveyIntelligence) {
+            surveyIntelligenceView.triggerInitialDiscoveryAsync();
+        }
 
         // Auto-load authentic Kepler-10 (KIC 11904151 Q2) observation if present
         Path kepler10Q2 = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits");
@@ -144,16 +151,22 @@ public class AstraDesktopApp extends Application {
         boolean verifyAndExit = rawArgs.contains("--verify-and-exit")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-and-exit="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="))
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="));
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="));
         String screenshotDirArg = rawArgs.stream()
                 .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit=")
-                        || a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer="))
+                        || a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer=")
+                        || a.startsWith("--capture-survey="))
                 .findFirst().orElse(null);
 
         if (verifyAndExit || screenshotDirArg != null) {
-            if (rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer="))) {
+            if (rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision=")
+                    || a.startsWith("--capture-planetexplorer=")
+                    || a.startsWith("--capture-survey="))) {
                 String outFile = rawArgs.stream()
-                        .filter(a -> a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer="))
+                        .filter(a -> a.startsWith("--capture-skyvision=")
+                                || a.startsWith("--capture-planetexplorer=")
+                                || a.startsWith("--capture-survey="))
                         .findFirst().orElse("");
                 outFile = outFile.substring(outFile.indexOf('=') + 1);
                 final String finalOutFile = outFile;
@@ -237,11 +250,21 @@ public class AstraDesktopApp extends Application {
                     selectWorkspace(1);
                 }
         );
+        surveyIntelligenceView = new SurveyIntelligenceView(
+                () -> primaryStage,
+                () -> skyVisionView != null ? skyVisionView.getCurrentResult() : null,
+                this::setStatus,
+                fitsPath -> {
+                    loadFits(fitsPath, true);
+                    selectWorkspace(1);
+                }
+        );
         settingsView = new SettingsView(state);
 
         views.addAll(List.of(
                 dashboardView, dataExplorerView, signalProcessingView, transitDetectionView,
-                planetCharacterizationView, modelingVettingView, resultsExportView, skyVisionView, planetExplorerView, settingsView
+                planetCharacterizationView, modelingVettingView, resultsExportView,
+                skyVisionView, planetExplorerView, surveyIntelligenceView, settingsView
         ));
         contentHost.getChildren().addAll(views);
     }
@@ -295,11 +318,11 @@ public class AstraDesktopApp extends Application {
                 AstraComponents.ICON_PREPROCESS, AstraComponents.ICON_DETECTION,
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_VETTING,
                 AstraComponents.ICON_EXPORT, AstraComponents.ICON_SKY_VISION,
-                AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_SETTINGS
+                AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_DETECTION, AstraComponents.ICON_SETTINGS
         };
 
         for (int i = 0; i < navLabels.size(); i++) {
-            if (i == 0 || i == 7 || i == 9) {
+            if (i == 0 || i == 7 || i == 10) {
                 String grp = (i == 0) ? "TELEMETRY & TRANSITS" : (i == 7 ? "IMAGING & CATALOG" : "SYSTEM");
                 Label grpLbl = new Label(grp);
                 grpLbl.getStyleClass().add("nav-group-label");

@@ -13,10 +13,11 @@ import java.util.Set;
  */
 public final class SecureNetworkPolicy {
 
-    // Approved NASA hosts for MAST, Exoplanet Archive, HEASARC, and consented Astrometry.net plate solving
+    // Approved NASA / STScI hosts for MAST, Exoplanet Archive, HEASARC, and consented Astrometry.net plate solving
     private static final Set<String> ALLOWED_HOSTS = Set.of(
             "archive.stsci.edu",
             "mast.stsci.edu",
+            "stpubdata.s3.us-east-1.amazonaws.com",
             "exoplanetarchive.ipac.caltech.edu",
             "heasarc.gsfc.nasa.gov",
             "mastweb.stsci.edu",

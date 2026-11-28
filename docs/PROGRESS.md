@@ -1,6 +1,21 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–4H & Phase 5A Completed
+## Milestone Status: Phase 1–4H, Phase 5A & Phase 5B Completed
+
+### Phase 5B: Autonomous Wide-Field Exoplanet Discovery & Survey Intelligence [COMPLETED]
+1. **Persistence-Ready Survey Models & Exporters (`astra-core`)**:
+   - Added `org.astra.core.survey` (`SurveyConfig`, `SurveyTarget`, `SurveyCandidateResult`, `SurveyTargetOutcome`, `SurveyExecutionSummary`, `SurveyResultExporter`) with CSV and JSON export, evidence-based vetting categories, and non-detection/failure auditability.
+2. **Wide-Field MAST Discovery & Experimental TPF Aperture Photometry (`astra-astronomy`)**:
+   - Implemented `WideFieldTargetDiscoveryService` using MAST CAOM wide-field `timeseries` queries + TIC cone enrichment (`stpubdata.s3.us-east-1.amazonaws.com` whitelisted as STScI MAST Open Data redirect target in `SecureNetworkPolicy`), discovering all observable stars in a sky region without restricting to known catalog hosts.
+   - Implemented `TessCubeAperturePhotometry` for FITS time-series image-cube / TESSCut WCS mapping, circular aperture + annulus sky subtraction, quality-flag filtering, flux uncertainty propagation, and crowding checks (`EXPERIMENTAL_TPF_APERTURE_PHOTOMETRY`).
+3. **Bounded Survey Orchestrator & NEXUS Workspace (`astra-validation`, `astra-desktop`)**:
+   - Implemented `SurveyOrchestrator` coordinating bounded concurrent blind transit searches (`AutomatedSystemAnalysisEngine` + `BatchAnalysisRunner`) with post-hoc `SkyVisionCatalogClient` comparison.
+   - Added `SurveyIntelligenceView` (11th workspace in `AstraDesktopApp`, `--survey-intelligence`) with KPI summary strip, Sky Vision / FITS / coordinate region controls, pan/zoom celestial field map, ranked candidate cards, target outcomes tab, and CSV/JSON export.
+4. **Scientific Validation & Full Reactor Verification**:
+   - `Phase5BValidationTest` verified 3D FITS image-cube aperture photometry transit recovery (`P=3.473 d`, `SDE=9.36`) and an end-to-end live MAST wide-field survey on the Kepler-11 / Cygnus field (`107` discovered stars, `8` eligible analyzed, `1` candidate signal on `TIC 169464993` honestly vetted as `ADDITIONAL_VERIFICATION_REQUIRED`, `2` non-detections, `5` isolated failures).
+   - Full 7-module reactor passed (**91 JUnit tests passed**, 0 failures, 0 errors, 0 skipped: `astra-core` 41, `astra-astronomy` 26, `astra-validation` 15, `astra-desktop` 1, `astra-cli` 8).
+
+---
 
 ### Phase 5A: Dynamic Astronomical Intelligence, Target Discovery & Automated Analysis [COMPLETED]
 1. **Planet Explorer Workspace (`astra-desktop`, `astra-astronomy`)**:

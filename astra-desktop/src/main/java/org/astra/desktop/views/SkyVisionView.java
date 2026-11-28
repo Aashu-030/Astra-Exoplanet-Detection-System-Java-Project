@@ -61,6 +61,10 @@ public class SkyVisionView extends BorderPane {
     private TelescopeImageData currentImage;
     private WritableImage renderedFxImage;
     private SkyVisionAnalysisResult currentResult;
+
+    public SkyVisionAnalysisResult getCurrentResult() {
+        return currentResult;
+    }
     private ExoplanetHostSystem selectedHost;
     private ExoplanetHostSystem hoveredHost;
 

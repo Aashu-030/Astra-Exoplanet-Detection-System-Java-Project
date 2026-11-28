@@ -57,6 +57,7 @@ set JAVA_HOME=C:\Program Files\Java\jdk-27.0.1.0.3
 cd /d C:\astra
 .\mvnw.cmd javafx:run -pl astra-desktop
 ```
+Optional workspace launch flags: `--sky-vision`, `--planet-explorer`, `--survey-intelligence`.
 
 ---
 

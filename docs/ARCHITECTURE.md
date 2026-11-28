@@ -81,3 +81,9 @@ ASTRA is engineered as a clean, multi-module Maven system. The modules are stric
 ### 6. `astra-cli`
 - **Responsibilities**: Headless execution interface for batch processing, automated scripting, and reproducible research benchmarks.
 - **Dependencies**: `astra-core`, `astra-astronomy`, `astra-validation`, `astra-storage`.
+
+### 7. Survey Intelligence Subsystem (Phase 5B)
+- **`org.astra.core.survey`** (`astra-core`): Persistence-ready survey domain models (`SurveyConfig`, `SurveyTarget`, `SurveyCandidateResult`, `SurveyTargetOutcome`, `SurveyExecutionSummary`) and `SurveyResultExporter` (CSV & JSON).
+- **`org.astra.astronomy.survey`** (`astra-astronomy`): `WideFieldTargetDiscoveryService` (MAST CAOM wide-field timeseries + TIC cone discovery with post-hoc catalog tagging) and `TessCubeAperturePhotometry` (experimental FITS time-series image-cube WCS mapping, circular aperture + annulus sky subtraction, quality filtering, crowding checks).
+- **`org.astra.validation.survey`** (`astra-validation`): `SurveyOrchestrator` coordinating bounded concurrent blind transit searches (`AutomatedSystemAnalysisEngine` + `BatchAnalysisRunner`) and post-hoc catalog matching.
+- **`SurveyIntelligenceView`** (`astra-desktop`): 11th ASTRA NEXUS workspace integrating region/Sky Vision selection, interactive pan/zoom celestial field map, ranked candidate cards, non-detection/failure audit trail, and CSV/JSON export.
