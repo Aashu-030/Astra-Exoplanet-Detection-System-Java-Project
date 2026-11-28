@@ -18,6 +18,7 @@ import org.astra.astronomy.mast.MastObservationFinder;
 import org.astra.astronomy.skyvision.SkyVisionService;
 import org.astra.core.skyvision.SkyVisionAnalysisResult;
 import org.astra.core.survey.*;
+import org.astra.desktop.service.AstraPersistenceBridge;
 import org.astra.desktop.ui.AstraComponents;
 import org.astra.validation.survey.SurveyOrchestrator;
 
@@ -41,6 +42,7 @@ public class SurveyIntelligenceView extends BorderPane {
     private final SurveyOrchestrator orchestrator = new SurveyOrchestrator();
     private final SkyVisionService skyVisionService = new SkyVisionService();
     private final MastObservationFinder mastFinder = new MastObservationFinder();
+    private AstraPersistenceBridge persistenceBridge;
 
     private final Supplier<Stage> stageSupplier;
     private final Supplier<SkyVisionAnalysisResult> skyVisionResultSupplier;
@@ -384,6 +386,21 @@ public class SurveyIntelligenceView extends BorderPane {
         runDiscoveryOnlyAsync();
     }
 
+    public void setPersistenceBridge(AstraPersistenceBridge persistenceBridge) {
+        this.persistenceBridge = persistenceBridge;
+    }
+
+    public void loadSavedSurveyCoordinates(String regionName, double raDeg, double decDeg, double radiusDeg, String mission) {
+        regionNameField.setText(regionName);
+        raField.setText(String.format(Locale.US, "%.5f", raDeg));
+        decField.setText(String.format(Locale.US, "%.5f", decDeg));
+        radiusField.setText(String.format(Locale.US, "%.3f", radiusDeg));
+        if (mission != null && missionCombo.getItems().contains(mission)) {
+            missionCombo.setValue(mission);
+        }
+        redrawField();
+    }
+
     private void runDiscoveryOnlyAsync() {
         SurveyConfig cfg;
         try {
@@ -476,6 +493,12 @@ public class SurveyIntelligenceView extends BorderPane {
                             summary.getTransitLikeCount(),
                             summary.getNoDetectionCount()));
                 });
+                if (persistenceBridge != null) {
+                    try {
+                        persistenceBridge.saveSurveySummary(summary);
+                    } catch (Exception ignored) {
+                    }
+                }
             } catch (Exception ex) {
                 Platform.runLater(() -> {
                     setBusy(false);
@@ -598,9 +621,50 @@ public class SurveyIntelligenceView extends BorderPane {
 
         Label st = new Label(o.getOutcomeStatus().name());
         st.setStyle("-fx-text-fill: " + badgeColor + "; -fx-font-size: 10px; -fx-font-weight: bold;");
-
         row.getChildren().addAll(info, st);
+
+        if (o.getOutcomeStatus() == SurveyTargetOutcome.OutcomeStatus.FAILED) {
+            Button retryBtn = new Button("Retry");
+            retryBtn.getStyleClass().add("secondary-button");
+            retryBtn.setOnAction(e -> retryFailedTargetAsync(o.getTargetName(), retryBtn));
+            row.getChildren().add(retryBtn);
+        }
         return row;
+    }
+
+    private void retryFailedTargetAsync(String targetName, Button retryBtn) {
+        SurveyTarget match = discoveredTargets.stream()
+                .filter(t -> t.getTargetName().equals(targetName))
+                .findFirst().orElse(null);
+        if (match == null) {
+            setStatus("Target metadata unavailable for retry: " + targetName);
+            return;
+        }
+        retryBtn.setDisable(true);
+        setStatus("Retrying failed target " + targetName + "...");
+        Thread t = new Thread(() -> {
+            try {
+                SurveyConfig cfg = readConfigFromUi();
+                SurveyTargetOutcome retried = orchestrator.retrySingleTarget(cfg, match, cancelFlag);
+                Platform.runLater(() -> {
+                    outcomesByTarget.put(targetName, retried);
+                    outcomesBox.getChildren().clear();
+                    outcomesByTarget.values().forEach(o -> outcomesBox.getChildren().add(buildOutcomeRow(o)));
+                    for (SurveyCandidateResult cand : retried.getCandidates()) {
+                        candidateCardsBox.getChildren().add(buildCandidateCard(cand));
+                    }
+                    redrawField();
+                    setStatus("Retried " + targetName + " -> " + retried.getOutcomeStatus().name());
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> {
+                    retryBtn.setDisable(false);
+                    setStatus("Retry failed for " + targetName + ": " + ex.getMessage());
+                });
+            }
+        }, "astra-survey-retry-target");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void openTargetInPipeline(String targetName, double raDeg, double decDeg) {

@@ -19,10 +19,12 @@ import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.core.bls.BlsCandidate;
 import org.astra.core.bls.BlsConfig;
 import org.astra.core.preprocessing.PreprocessingConfig;
+import org.astra.desktop.service.AstraPersistenceBridge;
 import org.astra.desktop.service.ScientificAnalysisService;
 import org.astra.desktop.state.AstraState;
 import org.astra.desktop.ui.AstraComponents;
 import org.astra.desktop.views.*;
+import org.astra.storage.PersistenceModels;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -60,6 +62,7 @@ public class AstraDesktopApp extends Application {
             "Sky Vision",
             "Planet Explorer",
             "Survey Intelligence",
+            "Research Archive",
             "Settings"
     );
 
@@ -80,9 +83,11 @@ public class AstraDesktopApp extends Application {
     private PlanetCharacterizationView planetCharacterizationView;
     private TransitModelingVettingView modelingVettingView;
     private ResultsExportView resultsExportView;
+    private final AstraPersistenceBridge persistenceBridge = new AstraPersistenceBridge();
     private SkyVisionView skyVisionView;
     private PlanetExplorerView planetExplorerView;
     private SurveyIntelligenceView surveyIntelligenceView;
+    private ResearchArchiveView researchArchiveView;
     private SettingsView settingsView;
 
     @Override
@@ -128,9 +133,31 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="));
         boolean openSurveyIntelligence = rawArgs.contains("--survey-intelligence")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="));
-        selectWorkspace(openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0)));
+        boolean openResearchArchive = rawArgs.contains("--research-archive")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="));
+        selectWorkspace(openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0))));
         if (openSurveyIntelligence) {
             surveyIntelligenceView.triggerInitialDiscoveryAsync();
+        }
+        if (openResearchArchive) {
+            researchArchiveView.refreshArchiveAsync();
+            final java.util.concurrent.atomic.AtomicBoolean initialSaved = new java.util.concurrent.atomic.AtomicBoolean(false);
+            state.addListener(() -> {
+                if (state.getVettingReport() != null && initialSaved.compareAndSet(false, true)) {
+                    new Thread(() -> {
+                        try {
+                            var repo = persistenceBridge.getRepository();
+                            if (repo.checkHealthAndMigrate().connected()
+                                    && repo.listAnalysisSessions("", "ALL", 1).isEmpty()) {
+                                persistenceBridge.saveCurrentAnalysis(state, "Kepler-10 Q2 Baseline (KIC 11904151)");
+                                repo.setFavoriteTarget("Kepler-10", 285.6794, 50.2413, "KEPLER", 10.96, true, "Primary benchmark transiting super-Earth host");
+                                Platform.runLater(() -> researchArchiveView.refreshArchiveAsync());
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }, "astra-initial-archive-seed").start();
+                }
+            });
         }
 
         // Auto-load authentic Kepler-10 (KIC 11904151 Q2) observation if present
@@ -152,21 +179,24 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-and-exit="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="))
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="));
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="));
         String screenshotDirArg = rawArgs.stream()
                 .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit=")
                         || a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer=")
-                        || a.startsWith("--capture-survey="))
+                        || a.startsWith("--capture-survey=") || a.startsWith("--capture-archive="))
                 .findFirst().orElse(null);
 
         if (verifyAndExit || screenshotDirArg != null) {
             if (rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision=")
                     || a.startsWith("--capture-planetexplorer=")
-                    || a.startsWith("--capture-survey="))) {
+                    || a.startsWith("--capture-survey=")
+                    || a.startsWith("--capture-archive="))) {
                 String outFile = rawArgs.stream()
                         .filter(a -> a.startsWith("--capture-skyvision=")
                                 || a.startsWith("--capture-planetexplorer=")
-                                || a.startsWith("--capture-survey="))
+                                || a.startsWith("--capture-survey=")
+                                || a.startsWith("--capture-archive="))
                         .findFirst().orElse("");
                 outFile = outFile.substring(outFile.indexOf('=') + 1);
                 final String finalOutFile = outFile;
@@ -242,6 +272,7 @@ public class AstraDesktopApp extends Application {
                     selectWorkspace(1);
                 }
         );
+        skyVisionView.setPersistenceBridge(persistenceBridge);
         planetExplorerView = new PlanetExplorerView(
                 () -> primaryStage,
                 this::setStatus,
@@ -259,12 +290,22 @@ public class AstraDesktopApp extends Application {
                     selectWorkspace(1);
                 }
         );
+        surveyIntelligenceView.setPersistenceBridge(persistenceBridge);
+        researchArchiveView = new ResearchArchiveView(
+                persistenceBridge,
+                state,
+                () -> primaryStage,
+                this::setStatus,
+                this::reopenSavedAnalysis,
+                this::reopenSavedSkyField,
+                this::reopenSavedSurvey
+        );
         settingsView = new SettingsView(state);
 
         views.addAll(List.of(
                 dashboardView, dataExplorerView, signalProcessingView, transitDetectionView,
                 planetCharacterizationView, modelingVettingView, resultsExportView,
-                skyVisionView, planetExplorerView, surveyIntelligenceView, settingsView
+                skyVisionView, planetExplorerView, surveyIntelligenceView, researchArchiveView, settingsView
         ));
         contentHost.getChildren().addAll(views);
     }
@@ -318,11 +359,12 @@ public class AstraDesktopApp extends Application {
                 AstraComponents.ICON_PREPROCESS, AstraComponents.ICON_DETECTION,
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_VETTING,
                 AstraComponents.ICON_EXPORT, AstraComponents.ICON_SKY_VISION,
-                AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_DETECTION, AstraComponents.ICON_SETTINGS
+                AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_DETECTION,
+                AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_SETTINGS
         };
 
         for (int i = 0; i < navLabels.size(); i++) {
-            if (i == 0 || i == 7 || i == 10) {
+            if (i == 0 || i == 7 || i == 11) {
                 String grp = (i == 0) ? "TELEMETRY & TRANSITS" : (i == 7 ? "IMAGING & CATALOG" : "SYSTEM");
                 Label grpLbl = new Label(grp);
                 grpLbl.getStyleClass().add("nav-group-label");
@@ -373,12 +415,17 @@ public class AstraDesktopApp extends Application {
         importBtn.setMinWidth(Region.USE_PREF_SIZE);
         importBtn.setOnAction(e -> openFitsDialog());
 
+        Button saveBtn = new Button("Save Session");
+        saveBtn.getStyleClass().add("btn-secondary");
+        saveBtn.setMinWidth(Region.USE_PREF_SIZE);
+        saveBtn.setOnAction(e -> saveCurrentSessionAsync());
+
         Button runBtn = new Button("Run Full Analysis");
         runBtn.getStyleClass().add("btn-primary");
         runBtn.setMinWidth(Region.USE_PREF_SIZE);
         runBtn.setOnAction(e -> runFullPipelineOnCurrentTarget());
 
-        header.getChildren().addAll(headerWorkspaceTitle, headerTargetBadge, headerStatusBadge, spacer, importBtn, runBtn);
+        header.getChildren().addAll(headerWorkspaceTitle, headerTargetBadge, headerStatusBadge, spacer, importBtn, saveBtn, runBtn);
 
         // Workflow Stepper Bar
         HBox stepper = new HBox(8);
@@ -505,8 +552,59 @@ public class AstraDesktopApp extends Application {
     }
 
     private void loadFits(Path path, boolean autoRunFullPipeline) {
+        state.setSourceFilePath(path);
         service.loadFitsAsync(path, signalProcessingView.buildConfig(), autoRunFullPipeline,
                 transitDetectionView.buildConfig(), this::setStatus, null);
+    }
+
+    private void saveCurrentSessionAsync() {
+        if (state.getDataset() == null) {
+            setStatus("Import an observation before saving an analysis session.");
+            return;
+        }
+        setStatus("Saving analysis session to PostgreSQL...");
+        Thread t = new Thread(() -> {
+            try {
+                String id = persistenceBridge.saveCurrentAnalysis(state, null);
+                Platform.runLater(() -> {
+                    setStatus("Saved analysis session to PostgreSQL (ID=" + id.substring(0, 8) + ")");
+                    if (researchArchiveView != null) researchArchiveView.refreshArchiveAsync();
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> setStatus("Save failed (DB unavailable?): " + ex.getMessage()));
+            }
+        }, "astra-save-session");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void reopenSavedAnalysis(PersistenceModels.SavedAnalysisSession session) {
+        if (session.cachedFilePath() != null && Files.isRegularFile(Path.of(session.cachedFilePath()))) {
+            loadFits(Path.of(session.cachedFilePath()), true);
+            selectWorkspace(0);
+            setStatus("Reopened saved session '" + session.sessionName() + "' (SHA-256 verified cached FITS)");
+        } else {
+            selectWorkspace(10);
+            setStatus("Saved session '" + session.sessionName() + "' restored in inspector (external FITS not in cache)");
+        }
+    }
+
+    private void reopenSavedSkyField(PersistenceModels.SavedSkyField field) {
+        if (field.cachedFilePath() != null && Files.isRegularFile(Path.of(field.cachedFilePath()))) {
+            skyVisionView.loadAndAnalyzePath(Path.of(field.cachedFilePath()));
+            selectWorkspace(7);
+            setStatus("Reopened saved Sky Vision field '" + field.imageName() + "'");
+        } else {
+            setStatus("Cached image file unavailable for '" + field.imageName() + "'");
+        }
+    }
+
+    private void reopenSavedSurvey(PersistenceModels.SavedSurveyRecord survey) {
+        surveyIntelligenceView.loadSavedSurveyCoordinates(
+                survey.regionName(), survey.centerRaDeg(), survey.centerDecDeg(),
+                survey.radiusDeg(), survey.missionFilter());
+        selectWorkspace(9);
+        setStatus("Reopened survey '" + survey.regionName() + "' in Survey Intelligence");
     }
 
     private void runFullPipelineOnCurrentTarget() {

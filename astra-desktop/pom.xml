@@ -28,6 +28,10 @@
             <artifactId>astra-validation</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.astra</groupId>
+            <artifactId>astra-storage</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.openjfx</groupId>
             <artifactId>javafx-controls</artifactId>
         </dependency>

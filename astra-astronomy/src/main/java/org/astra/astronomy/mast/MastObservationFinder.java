@@ -107,14 +107,7 @@ public class MastObservationFinder {
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
 
-        HttpResponse<InputStream> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        if (resp.statusCode() != 200) {
-            throw new IOException("NASA MAST API returned HTTP " + resp.statusCode());
-        }
-        String json;
-        try (InputStream in = resp.body()) {
-            json = new String(in.readNBytes(MAX_JSON_BYTES), StandardCharsets.UTF_8);
-        }
+        String json = sendWithBoundedRetry(httpClient, req, cancelFlag, 2);
 
         List<MastTimeSeriesObservation> results = new ArrayList<>();
         // Parse object blocks in "data": [ {...}, {...} ]
@@ -182,35 +175,83 @@ public class MastObservationFinder {
         URI downloadUri = SecureNetworkPolicy.validateTargetUri(URI.create(MAST_DOWNLOAD_ENDPOINT + encodedUri));
 
         HttpClient redirectSafeClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(15))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
 
-        HttpRequest req = HttpRequest.newBuilder(downloadUri)
-                .timeout(Duration.ofSeconds(60))
-                .header("User-Agent", "ASTRA-SkyVision/1.0")
-                .GET()
-                .build();
+        IOException lastIo = null;
+        for (int attempt = 0; attempt <= 2; attempt++) {
+            if (cancelFlag != null && cancelFlag.get()) {
+                throw new InterruptedException("MAST download cancelled by user.");
+            }
+            try {
+                HttpRequest req = HttpRequest.newBuilder(downloadUri)
+                        .timeout(Duration.ofSeconds(60))
+                        .header("User-Agent", "ASTRA-SkyVision/1.0")
+                        .GET()
+                        .build();
 
-        HttpResponse<InputStream> resp = redirectSafeClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        if (resp.statusCode() == 301 || resp.statusCode() == 302 || resp.statusCode() == 303) {
-            String loc = resp.headers().firstValue("Location").orElseThrow(() ->
-                    new IOException("Redirect without Location header from MAST"));
-            URI next = SecureNetworkPolicy.validateRedirect(downloadUri, URI.create(loc));
-            resp = redirectSafeClient.send(
-                    HttpRequest.newBuilder(next).timeout(Duration.ofSeconds(60)).GET().build(),
-                    HttpResponse.BodyHandlers.ofInputStream());
-        }
-        if (resp.statusCode() != 200) {
-            throw new IOException("MAST download failed with HTTP " + resp.statusCode());
-        }
+                HttpResponse<InputStream> resp = redirectSafeClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                if (resp.statusCode() == 301 || resp.statusCode() == 302 || resp.statusCode() == 303) {
+                    String loc = resp.headers().firstValue("Location").orElseThrow(() ->
+                            new IOException("Redirect without Location header from MAST"));
+                    URI next = SecureNetworkPolicy.validateRedirect(downloadUri, URI.create(loc));
+                    resp = redirectSafeClient.send(
+                            HttpRequest.newBuilder(next).timeout(Duration.ofSeconds(60)).GET().build(),
+                            HttpResponse.BodyHandlers.ofInputStream());
+                }
+                if (resp.statusCode() != 200) {
+                    throw new IOException("MAST download failed with HTTP " + resp.statusCode());
+                }
 
-        try (InputStream in = resp.body()) {
-            byte[] bytes = in.readNBytes((int) Math.min(Integer.MAX_VALUE, SecureNetworkPolicy.MAX_DOWNLOAD_BYTES));
-            Files.write(destPath, bytes);
+                Path tmp = Files.createTempFile(destinationDirectory, "mast_dl_", ".tmp");
+                try (InputStream in = resp.body()) {
+                    byte[] bytes = in.readNBytes((int) Math.min(Integer.MAX_VALUE, SecureNetworkPolicy.MAX_DOWNLOAD_BYTES));
+                    if (bytes.length < 2880) {
+                        throw new IOException("Downloaded FITS product truncated (" + bytes.length + " bytes)");
+                    }
+                    Files.write(tmp, bytes);
+                }
+                Files.move(tmp, destPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                log.info("Downloaded MAST time-series FITS to {}", destPath);
+                return destPath;
+            } catch (IOException ex) {
+                lastIo = ex;
+                if (attempt < 2) {
+                    log.warn("Transient MAST download error for {} (attempt {}/3): {}; retrying...",
+                            obs.suggestedFileName(), attempt + 1, ex.getMessage());
+                    Thread.sleep(600L * (attempt + 1));
+                }
+            }
         }
-        log.info("Downloaded MAST time-series FITS to {}", destPath);
-        return destPath;
+        throw lastIo != null ? lastIo : new IOException("MAST download failed for " + obs.suggestedFileName());
+    }
+
+    private static String sendWithBoundedRetry(
+            HttpClient client, HttpRequest req, AtomicBoolean cancelFlag, int maxRetries)
+            throws IOException, InterruptedException {
+        IOException lastIo = null;
+        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            if (cancelFlag != null && cancelFlag.get()) {
+                throw new InterruptedException("MAST search cancelled by user.");
+            }
+            try {
+                HttpResponse<InputStream> resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                if (resp.statusCode() != 200) {
+                    throw new IOException("NASA MAST API returned HTTP " + resp.statusCode());
+                }
+                try (InputStream in = resp.body()) {
+                    return new String(in.readNBytes(MAX_JSON_BYTES), StandardCharsets.UTF_8);
+                }
+            } catch (IOException ex) {
+                lastIo = ex;
+                if (attempt < maxRetries) {
+                    Thread.sleep(700L * (attempt + 1));
+                }
+            }
+        }
+        throw lastIo != null ? lastIo : new IOException("MAST request failed");
     }
 
     private static String extractField(String jsonObj, String field) {

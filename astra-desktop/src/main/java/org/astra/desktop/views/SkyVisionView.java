@@ -56,6 +56,11 @@ public class SkyVisionView extends BorderPane {
     private final Consumer<String> statusConsumer;
     private final Consumer<Path> openLightCurveConsumer;
     private final List<Runnable> fieldListeners = new ArrayList<>();
+    private org.astra.desktop.service.AstraPersistenceBridge persistenceBridge;
+
+    public void setPersistenceBridge(org.astra.desktop.service.AstraPersistenceBridge persistenceBridge) {
+        this.persistenceBridge = persistenceBridge;
+    }
 
     private Path currentImagePath;
     private TelescopeImageData currentImage;
@@ -169,6 +174,25 @@ public class SkyVisionView extends BorderPane {
 
     public boolean hasValidWcsLoaded() {
         return currentImage != null && currentImage.hasValidWcs();
+    }
+
+    private void saveCurrentFieldAsync() {
+        if (persistenceBridge == null || currentResult == null) {
+            statusConsumer.accept("Analyze a calibrated Sky Vision field before saving.");
+            return;
+        }
+        statusConsumer.accept("Saving Sky Vision field to PostgreSQL...");
+        Thread t = new Thread(() -> {
+            try {
+                String id = persistenceBridge.saveSkyVisionResult(currentResult, currentImagePath, "Saved from Sky Vision");
+                Platform.runLater(() -> statusConsumer.accept(
+                        "Saved Sky Vision field '" + currentResult.imageName() + "' (ID=" + id.substring(0, 8) + ")"));
+            } catch (Exception ex) {
+                Platform.runLater(() -> statusConsumer.accept("Save Sky Field failed: " + ex.getMessage()));
+            }
+        }, "astra-save-skyfield");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void setupSelectionPulse() {
@@ -288,7 +312,12 @@ public class SkyVisionView extends BorderPane {
         );
         TitledPane advPane = AstraComponents.collapsibleSection("Advanced Image & Catalog", false, advBody);
 
-        left.getChildren().addAll(uploadCard, wcsCard, identifyBtn, advPane);
+        Button saveFieldBtn = new Button("Save Sky Field to Archive");
+        saveFieldBtn.getStyleClass().add("btn-secondary");
+        saveFieldBtn.setMaxWidth(Double.MAX_VALUE);
+        saveFieldBtn.setOnAction(e -> saveCurrentFieldAsync());
+
+        left.getChildren().addAll(uploadCard, wcsCard, identifyBtn, saveFieldBtn, advPane);
 
         ScrollPane sp = new ScrollPane(left);
         sp.setFitToWidth(true);

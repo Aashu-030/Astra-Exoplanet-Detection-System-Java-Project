@@ -195,6 +195,52 @@ public final class SurveyOrchestrator {
         return buildSummary(config, startedAt, startNs, cancelled, discoveredTargets, targetOutcomes);
     }
 
+    /**
+     * Retries a single previously failed or skipped survey target without repeating the entire survey.
+     */
+    public SurveyTargetOutcome retrySingleTarget(
+            SurveyConfig config,
+            SurveyTarget target,
+            AtomicBoolean cancelFlag) {
+        Objects.requireNonNull(config, "config");
+        Objects.requireNonNull(target, "target");
+
+        List<CatalogExoplanet> allCatalog = List.of();
+        try {
+            allCatalog = catalogClient.getAllCatalogRecords(false).stream()
+                    .map(SkyVisionCatalogClient.CatalogPlanetRecord::planet)
+                    .toList();
+        } catch (Exception e) {
+            log.warn("Catalog comparison cache unavailable during single-target retry: {}", e.getMessage());
+        }
+
+        List<CatalogExoplanet> nearbyCatalog = findNearbyCatalogPlanets(
+                allCatalog, target.getRaDeg(), target.getDecDeg(), 15.0);
+        BatchAnalysisRunner.BatchTargetRequest req = new BatchAnalysisRunner.BatchTargetRequest(
+                target.getTargetName(),
+                target.getRaDeg(),
+                target.getDecDeg(),
+                nearbyCatalog,
+                List.of());
+
+        List<BatchAnalysisRunner.BatchTargetOutcome> outcomes = batchRunner.runBatch(
+                List.of(req),
+                1,
+                config.getMaxObservationsPerTarget(),
+                config.getMaxPlanetsPerTarget(),
+                config.getMinSdeThreshold(),
+                cancelFlag,
+                null);
+        if (outcomes.isEmpty()) {
+            return new SurveyTargetOutcome(
+                    target.getTargetName(), target.getPrimaryMission(), target.getRaDeg(), target.getDecDeg(),
+                    SurveyTargetOutcome.OutcomeStatus.FAILED, SurveyTargetOutcome.DataSourceMode.NONE,
+                    0, 0.0, 0.0, target.isKnownCatalogHost(), target.getKnownCatalogPlanetCount(),
+                    List.of(), "Retry returned no outcome", 0L);
+        }
+        return mapOutcome(config, target, outcomes.get(0), allCatalog);
+    }
+
     private SurveyTargetOutcome mapOutcome(
             SurveyConfig config,
             SurveyTarget target,

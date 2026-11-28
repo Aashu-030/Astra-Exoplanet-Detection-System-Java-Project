@@ -48,6 +48,7 @@ public class AstraState {
     private TransitVettingReport vettingReport;
 
     private String lastError;
+    private java.nio.file.Path sourceFilePath;
     private boolean showChartSymbols = false;
     private boolean reducedMotion = false;
 
@@ -107,6 +108,8 @@ public class AstraState {
     public PlanetaryCharacterizationResult getPhysicalCharacterization() { return physicalCharacterization; }
     public TransitVettingReport getVettingReport() { return vettingReport; }
     public String getLastError() { return lastError; }
+    public java.nio.file.Path getSourceFilePath() { return sourceFilePath; }
+    public void setSourceFilePath(java.nio.file.Path sourceFilePath) { this.sourceFilePath = sourceFilePath; }
     public boolean isShowChartSymbols() { return showChartSymbols; }
     public boolean isReducedMotion() { return reducedMotion; }
 

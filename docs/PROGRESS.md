@@ -1,6 +1,20 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–4H, Phase 5A & Phase 5B Completed
+## Milestone Status: Phase 1–4H, Phase 5A, Phase 5B & Phase 5C Completed
+
+### Phase 5C: PostgreSQL Persistence & Research Intelligence [COMPLETED]
+1. **Normalized PostgreSQL Schema & Managed File Cache (`astra-storage`)**:
+   - Implemented `V1__initial_schema.sql` and `MigrationRunner` (versioned migrations with SHA-256 checksum verification and rollback), `DbConfig` (environment/`~/.astra/db.properties` credentials, zero hardcoded passwords, graceful offline fallback), `ManagedFileCacheService` (SHA-256 verified file references), and `AstraRepository` (`PreparedStatement` parameterized queries, transactional writes, SQL `NULL` for missing scientific values).
+2. **Phase 5B Failure Investigation & Fixes (`astra-astronomy`, `astra-validation`)**:
+   - Root-caused the 5 Kepler-11 survey failures: 3 transient MAST timeouts, 1 HTTP/2 mid-stream reset (`"closed"`) on S3 redirect, and 1 unsupported non-`_lc.fits` target (`kplr006462033`).
+   - Added bounded exponential-backoff retries and `HTTP_1_1` atomic temp-file downloads in `MastObservationFinder`, plus `SurveyOrchestrator.retrySingleTarget(...)` and explicit failure categorization (`TRANSIENT_NETWORK_TIMEOUT`, `UNSUPPORTED_OBSERVATION_PRODUCT`, `INSUFFICIENT_OBSERVATION_COVERAGE`, `ANALYSIS_ERROR`).
+3. **Research Archive Workspace & Persistence Integration (`astra-desktop`)**:
+   - Added `ResearchArchiveView` (12th workspace, `--research-archive`) and `AstraPersistenceBridge`, wiring session save/reopen/rename/duplicate/compare/JSON-export/delete, Sky Vision field saving/reopening, Survey Intelligence persistence + single-target failed retry, and favorite targets.
+4. **Live PostgreSQL Integration & Full Reactor Verification**:
+   - Verified against live local **PostgreSQL 16** (`127.0.0.1:5432`, least-privilege `astra_app` role): `PostgreSqlPersistenceIntegrationTest` passed save, simulated restart/reopen, exact numerical & `NULL` preservation, SHA-256 file cache integrity, SQL-injection resilience, Sky Vision/Survey persistence, and JSON backup export.
+   - Full 7-module reactor passed (**93 JUnit tests passed**, 0 failures, 0 errors, 0 skipped: `astra-core` 41, `astra-astronomy` 26, `astra-validation` 15, `astra-storage` 2, `astra-desktop` 1, `astra-cli` 8).
+
+---
 
 ### Phase 5B: Autonomous Wide-Field Exoplanet Discovery & Survey Intelligence [COMPLETED]
 1. **Persistence-Ready Survey Models & Exporters (`astra-core`)**:
