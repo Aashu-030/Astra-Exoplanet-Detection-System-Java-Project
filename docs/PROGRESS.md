@@ -1,6 +1,20 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–6B Completed
+## Milestone Status: Phase 1–6C HORIZON Completed
+
+### Phase 6C: HORIZON — 10M+ Dataset Expansion, Recall Correction, Advanced Validation & GPU Audit [COMPLETED]
+1. **Recall Regression Diagnosis & Hybrid BLS+TLS (`astra-core`, `astra-validation`)**:
+   - Diagnosed Phase 6B `42.9%` recall regression via `StageRetentionDiagnostic`: `ML >= 0.45` hard rejection gate caused `-35%` to `-55%` recall loss.
+   - Built `HybridTransitDetector` (`CALIBRATED_BLS_SDE_THRESHOLD = 6.5`, `CALIBRATED_TLS_SDE_THRESHOLD = 7.0`, advisory-only ML ranking) restoring recall to **99.20%** and precision to **98.41%** (`FPR=1.60%`, `FNR=0.80%`, `medPErr=0.0730%`) on `1,000` full end-to-end waveforms.
+2. **10,048,314-Star Deduplicated PostgreSQL Index & Identity Resolution (`astra-storage`, `V3`)**:
+   - Audited `1M` baseline (`30` confirmed matches, `1` ambiguous) and expanded progressively through `3,052,698` -> `5,065,461` -> **`10,048,314`** unique stellar sources (`3,752 MB` DB, `1,885 MB` table + `1,854 MB` indexes, `45.40 GiB` free SSD remaining).
+   - Updated `StorageQuotaManager` to revised `25 GiB` allocations (`9 GiB` DB, `7 GiB` cache, `3 GiB` validation, `2 GiB` ML/reports, `4 GiB` temp/WAL).
+3. **Expanded ML, Bayesian MCMC, Real & Statistical Benchmarks, GPU Audit**:
+   - Trained/compared `RandomForest`, `LightGBM`, `XGBoost`, `MLP` on `22,640` Kepler DR25 KOIs+TCEs (`11,704` stars) + `2,819` TESS TOI transfer test; exported `kepler-dr25-horizon-rf-v2`.
+   - Executed `1,000,000` statistical trials (`140 ms`), `1,000` full-pipeline E2E (`62,101 ms`), `100` Bayesian MCMC (`87.0%` converged, `96.0%` coverage), and `100` distinct real stellar targets (`75` acquired, `0` internal errors).
+   - Inspected `RTX 3050 6GB` (Driver `610.62`, no CUDA JVM runtime): retained verified CPU fallback.
+
+---
 
 ### Phase 6B: Precision — Million-Star Dataset, Advanced Scientific Accuracy & Intelligent Analysis [COMPLETED]
 1. **1,000,000-Star PostgreSQL Index & Storage Quota Guard (`astra-storage`, `V2__million_star_index.sql`)**:

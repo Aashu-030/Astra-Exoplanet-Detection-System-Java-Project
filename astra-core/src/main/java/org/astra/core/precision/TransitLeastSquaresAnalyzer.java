@@ -135,10 +135,10 @@ public final class TransitLeastSquaresAnalyzer {
                 binSumWR[b] += invVar[i] * res[i];
             }
 
-            // Physical transit duration bounds around stellar-density expectation
+            // Physical transit duration bounds around stellar-density expectation (wider when star is unknown)
             double expectedQ = ((13.0 / 24.0) * Math.cbrt(p / 365.25) / Math.cbrt(Math.max(0.05, rhoRatio))) / p;
-            double minQ = Math.max(0.008, expectedQ * 0.45);
-            double maxQ = Math.min(0.14, Math.max(minQ * 1.5, expectedQ * 1.85));
+            double minQ = Math.max(0.008, expectedQ * 0.40);
+            double maxQ = Math.min(0.16, Math.max(minQ * 1.5, expectedQ * (star == null ? 2.60 : 1.95)));
 
             double bestSr = 0.0;
             double bestPhaseCenter = 0.0;

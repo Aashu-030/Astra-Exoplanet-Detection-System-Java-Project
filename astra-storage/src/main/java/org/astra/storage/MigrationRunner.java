@@ -28,7 +28,8 @@ public final class MigrationRunner {
 
     private static final List<MigrationDef> MIGRATIONS = List.of(
             new MigrationDef(1, "Initial normalized ASTRA scientific schema", "/db/migration/V1__initial_schema.sql"),
-            new MigrationDef(2, "Phase 6B million-star index, remote observations, benchmarks, ML vetting, chart snapshots", "/db/migration/V2__million_star_index.sql")
+            new MigrationDef(2, "Phase 6B million-star index, remote observations, benchmarks, ML vetting, chart snapshots", "/db/migration/V2__million_star_index.sql"),
+            new MigrationDef(3, "Phase 6C HORIZON identity resolution, aliases, audit log, and ingestion checkpoints", "/db/migration/V3__horizon_identity_and_scale.sql")
     );
 
     private MigrationRunner() {}

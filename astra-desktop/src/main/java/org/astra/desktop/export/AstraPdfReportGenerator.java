@@ -42,7 +42,7 @@ import java.util.*;
  */
 public final class AstraPdfReportGenerator {
 
-    public static final String APP_VERSION = "ASTRA NEXUS v1.1.0 (Phase 6B Precision)";
+    public static final String APP_VERSION = "ASTRA NEXUS HORIZON v1.2.0 (Phase 6C)";
     private static final DateTimeFormatter UTC_FMT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC);
 

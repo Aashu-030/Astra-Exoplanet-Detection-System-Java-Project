@@ -38,10 +38,10 @@ public final class PrecisionIntelligenceView extends ScrollPane {
     private final StorageQuotaManager quotaManager;
 
     private final Label totalStarsVal = kpiValue("...");
-    private final Label confirmedHostsVal = kpiValue("...");
+    private final Label verifiedObsVal = kpiValue("...");
     private final Label dbSizeVal = kpiValue("...");
     private final Label freeSsdVal = kpiValue("...");
-    private final Label cacheUsedVal = kpiValue("...");
+    private final Label hardwareVal = kpiValue("...");
     private final Label mlModelVal = kpiValue("...");
     private final Label mlMetricsVal = kpiValue("...");
     private final Label statusLabel = new Label("Ready");
@@ -68,9 +68,9 @@ public final class PrecisionIntelligenceView extends ScrollPane {
         root.setPadding(new Insets(20));
         root.setStyle("-fx-background-color: #070B14;");
 
-        Label title = new Label("PRECISION & DATASET INTELLIGENCE");
+        Label title = new Label("ASTRA HORIZON — PRECISION & DATASET INTELLIGENCE");
         title.setStyle("-fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #E6F1FF;");
-        Label subtitle = new Label("1,000,000-Star PostgreSQL Index  •  Storage Quota Guard  •  TLS & ML Vetting  •  Progressive Benchmarks");
+        Label subtitle = new Label("Multi-Million-Star PostgreSQL Index  •  Hybrid BLS+TLS  •  25 GiB Quota Guard  •  ML Advisory & Bayesian MCMC");
         subtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: #8EA4C8;");
 
         HBox headerRow = new HBox(12);
@@ -92,10 +92,10 @@ public final class PrecisionIntelligenceView extends ScrollPane {
         // KPI Row
         HBox kpiRow = new HBox(12,
                 kpiCard("INDEXED STELLAR SOURCES", totalStarsVal, "Deduplicated PostgreSQL"),
-                kpiCard("CONFIRMED EXOPLANET HOSTS", confirmedHostsVal, "PSCompPars / TOI / Kepler"),
-                kpiCard("POSTGRESQL DB FOOTPRINT", dbSizeVal, "Budget: 3.00 GiB max"),
+                kpiCard("VERIFIED OBS / HOSTS", verifiedObsVal, "Kepler / K2 / TESS / EXO"),
+                kpiCard("POSTGRESQL DB FOOTPRINT", dbSizeVal, "Budget: 9.00 GiB max"),
                 kpiCard("SSD FREE RESERVE", freeSsdVal, "Min Reserve: 15.0 GiB"),
-                kpiCard("CACHE + DOWNLOADS", cacheUsedVal, "Soft 20 GiB / Hard 25 GiB")
+                kpiCard("CPU / RAM / GPU STATUS", hardwareVal, "RTX 3050: CPU Fallback")
         );
 
         // Storage & ML Row
@@ -156,11 +156,12 @@ public final class PrecisionIntelligenceView extends ScrollPane {
                 StorageQuotaManager.StorageSnapshot snap = quotaManager.inspect(ov.dbSizeBytes());
                 Platform.runLater(() -> {
                     totalStarsVal.setText(String.format(Locale.US, "%,d", ov.totalStellarSources()));
-                    confirmedHostsVal.setText(String.format(Locale.US, "%,d", ov.confirmedHostCount()));
+                    verifiedObsVal.setText(String.format(Locale.US, "%,d / %,d", ov.verifiedObservationCount(), ov.confirmedHostCount()));
                     dbSizeVal.setText(String.format(Locale.US, "%.1f MB", ov.dbSizeBytes() / (1024.0 * 1024.0)));
                     freeSsdVal.setText(String.format(Locale.US, "%.1f GiB", snap.freeSsdBytes() / (1024.0 * 1024.0 * 1024.0)));
-                    cacheUsedVal.setText(String.format(Locale.US, "%.1f MB",
-                            (snap.cacheDirBytes() + snap.downloadsDirBytes()) / (1024.0 * 1024.0)));
+                    long heapMb = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024L * 1024L);
+                    int cores = Runtime.getRuntime().availableProcessors();
+                    hardwareVal.setText(String.format(Locale.US, "%dC | %d MB", cores, heapMb));
                     storageBar.setProgress(Math.min(1.0, (double) snap.additionalUsedBytes() / snap.hardLimitBytes()));
                     dbBudgetBar.setProgress(Math.min(1.0, (double) ov.dbSizeBytes() / StorageQuotaManager.DEFAULT_DB_BUDGET_BYTES));
 

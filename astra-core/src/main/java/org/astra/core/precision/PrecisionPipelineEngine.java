@@ -43,7 +43,7 @@ public final class PrecisionPipelineEngine {
     private final LightCurvePreprocessor baselinePreprocessor = new LightCurvePreprocessor();
     private final AdaptiveLightCurvePreprocessor adaptivePreprocessor = new AdaptiveLightCurvePreprocessor();
     private final BoxLeastSquaresAnalyzer blsAnalyzer = new BoxLeastSquaresAnalyzer();
-    private final TransitLeastSquaresAnalyzer tlsAnalyzer = new TransitLeastSquaresAnalyzer();
+    private final HybridTransitDetector hybridDetector = new HybridTransitDetector();
     private final PhysicalTransitFitter physicalFitter = new PhysicalTransitFitter();
     private final BayesianTransitCharacterizer bayesianCharacterizer = new BayesianTransitCharacterizer();
 
@@ -93,7 +93,7 @@ public final class PrecisionPipelineEngine {
         double deltaBic = 0.0;
         double snr = topBls != null ? topBls.depthSnr() : 0.0;
 
-        // 3. TLS search + iterative transit-masked continuum refinement for PRECISION_ANALYSIS & DEEP_RESEARCH
+        // 3. Hybrid BLS+TLS search + iterative transit-masked continuum refinement for PRECISION_ANALYSIS & DEEP_RESEARCH
         if (mode != AnalysisMode.RAPID_SCAN) {
             if (Double.isFinite(bestPeriod) && Double.isFinite(epoch) && Double.isFinite(durHrs)) {
                 AdaptiveLightCurvePreprocessor.AdaptiveResult refined = adaptivePreprocessor.preprocess(
@@ -105,20 +105,19 @@ public final class PrecisionPipelineEngine {
                 attenuation = refined.attenuationFraction();
             }
 
-            TransitLeastSquaresAnalyzer.TlsResult tls = tlsAnalyzer.search(cleaned, star, blsConfig);
-            if (!tls.topCandidates().isEmpty()) {
-                TransitLeastSquaresAnalyzer.TlsCandidate topTls = tls.topCandidates().get(0);
-                tlsSde = topTls.tlsSde();
-                oddEvenSig = topTls.oddEvenSigma();
-                secSig = topTls.secondaryEclipseSigma();
-                deltaBic = topTls.deltaBicVsBox();
-                if (tlsSde >= blsSde * 0.9 || !Double.isFinite(bestPeriod)) {
-                    bestPeriod = topTls.periodDays();
-                    epoch = topTls.epochBjd();
-                    durHrs = topTls.durationHours();
-                    depthPpm = topTls.depthPpm();
-                    snr = topTls.snr();
-                }
+            HybridTransitDetector.HybridResult hybrid = hybridDetector.detect(cleaned, star, blsConfig, mlModel);
+            if (!hybrid.candidates().isEmpty()) {
+                HybridTransitDetector.HybridCandidate topH = hybrid.candidates().get(0);
+                blsSde = Math.max(blsSde, topH.blsSde());
+                tlsSde = topH.tlsSde();
+                oddEvenSig = topH.oddEvenSigma();
+                secSig = topH.secondaryEclipseSigma();
+                deltaBic = topH.deltaBicVsBox();
+                bestPeriod = topH.periodDays();
+                epoch = topH.epochBjd();
+                durHrs = topH.durationHours();
+                depthPpm = topH.depthPpm();
+                snr = topH.snr();
             }
         }
 

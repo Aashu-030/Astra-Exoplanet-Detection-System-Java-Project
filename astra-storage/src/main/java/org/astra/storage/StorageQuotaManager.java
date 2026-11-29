@@ -30,8 +30,12 @@ public final class StorageQuotaManager {
     public static final long DEFAULT_SOFT_LIMIT_BYTES = 20L * GIB;
     public static final long DEFAULT_HARD_LIMIT_BYTES = 25L * GIB;
     public static final long DEFAULT_MIN_FREE_RESERVE_BYTES = 15L * GIB;
-    public static final long DEFAULT_DB_BUDGET_BYTES = 3L * GIB;
-    public static final long DEFAULT_CACHE_BUDGET_BYTES = 12L * GIB;
+    /** Phase 6C HORIZON revised allocations summing to 25 GiB hard ceiling */
+    public static final long DEFAULT_DB_BUDGET_BYTES = 9L * GIB;
+    public static final long DEFAULT_CACHE_BUDGET_BYTES = 7L * GIB;
+    public static final long DEFAULT_VALIDATION_BUDGET_BYTES = 3L * GIB;
+    public static final long DEFAULT_ML_REPORTS_BUDGET_BYTES = 2L * GIB;
+    public static final long DEFAULT_TEMP_OVERHEAD_BUDGET_BYTES = 4L * GIB;
 
     public record StorageSnapshot(
             long cacheDirBytes,

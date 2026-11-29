@@ -64,6 +64,7 @@ public final class PrecisionRepository {
     public record DatasetOverview(
             long totalStellarSources,
             long confirmedHostCount,
+            long verifiedObservationCount,
             long analyzedObservations,
             long retainedObservations,
             long dbSizeBytes,
@@ -80,6 +81,7 @@ public final class PrecisionRepository {
         try (Connection conn = dbConfig.openConnection()) {
             long total = queryLong(conn, "SELECT COUNT(*) FROM stellar_sources");
             long hosts = queryLong(conn, "SELECT COUNT(*) FROM stellar_sources WHERE confirmed_planet_count > 0 OR mission_flags LIKE '%EXO%'");
+            long verifiedObs = queryLong(conn, "SELECT COUNT(*) FROM stellar_sources WHERE has_verified_obs = TRUE");
             long analyzed = queryLong(conn, "SELECT COUNT(*) FROM remote_observations WHERE analyzed = TRUE");
             long retained = queryLong(conn, "SELECT COUNT(*) FROM remote_observations WHERE evicted = FALSE AND local_cache_path IS NOT NULL");
             long dbBytes = queryLong(conn, "SELECT pg_database_size(current_database())");
@@ -92,7 +94,7 @@ public final class PrecisionRepository {
                     byProv.put(rs.getString(1), rs.getLong(2));
                 }
             }
-            return new DatasetOverview(total, hosts, analyzed, retained, dbBytes, byProv);
+            return new DatasetOverview(total, hosts, verifiedObs, analyzed, retained, dbBytes, byProv);
         }
     }
 
@@ -149,6 +151,49 @@ public final class PrecisionRepository {
                             rs.getString(9),
                             rs.getInt(10),
                             rs.getString(11)
+                    ));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Bounded, paginated cone search on stellar_sources using B-tree (ra_deg, dec_deg) index.
+     */
+    public List<StellarSourceSummary> searchStellarSourcesByCone(
+            double raDeg, double decDeg, double radiusDeg, int limit, int offset) throws SQLException {
+        int safeLimit = Math.max(1, Math.min(200, limit));
+        int safeOffset = Math.max(0, offset);
+        double safeRad = Math.max(0.01, Math.min(5.0, radiusDeg));
+        double cosDec = Math.max(0.1, Math.cos(Math.toRadians(decDeg)));
+        double dRa = safeRad / cosDec;
+        String sql = """
+                SELECT source_id, primary_name, ra_deg, dec_deg, teff_k, radius_solar,
+                       mag_g, mag_t, mission_flags, confirmed_planet_count, provenance
+                FROM stellar_sources
+                WHERE ra_deg BETWEEN ? AND ?
+                  AND dec_deg BETWEEN ? AND ?
+                ORDER BY confirmed_planet_count DESC, source_id ASC
+                LIMIT ? OFFSET ?
+                """;
+        List<StellarSourceSummary> out = new ArrayList<>();
+        try (Connection conn = dbConfig.openConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setQueryTimeout(DbConfig.DEFAULT_QUERY_TIMEOUT_SEC);
+            ps.setDouble(1, raDeg - dRa);
+            ps.setDouble(2, raDeg + dRa);
+            ps.setDouble(3, decDeg - safeRad);
+            ps.setDouble(4, decDeg + safeRad);
+            ps.setInt(5, safeLimit);
+            ps.setInt(6, safeOffset);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new StellarSourceSummary(
+                            rs.getString(1), rs.getString(2), rs.getDouble(3), rs.getDouble(4),
+                            (Double) rs.getObject(5), (Double) rs.getObject(6),
+                            (Double) rs.getObject(7), (Double) rs.getObject(8),
+                            rs.getString(9), rs.getInt(10), rs.getString(11)
                     ));
                 }
             }
