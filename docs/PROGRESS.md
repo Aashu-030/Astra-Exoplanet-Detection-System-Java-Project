@@ -1,6 +1,20 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–4H, Phase 5A, Phase 5B & Phase 5C Completed
+## Milestone Status: Phase 1–4H & Phase 5A–5D Completed
+
+### Phase 5D: Reliability Engineering, Failure Elimination & Scientific Robustness [COMPLETED]
+1. **MAST Discovery & FITS Ingestion Hardening (`astra-astronomy`, `astra-core`)**:
+   - Root-caused and fixed `273231214`'s `_dvt.fits` misselection in `MastObservationFinder` (excluding `_dvt.fits`/`_tp.fits`/`_targ.fits`/`_cbv`), added `HTTP_1_1` atomic downloads, jittered exponential backoff, `HTTP 429/503` `Retry-After` handling, FITS magic header checks, and `SAP_FLUX`/`FLUX` fallback in `FitsLightCurveReader`.
+   - Added 11-state `AnalysisOutcomeCategory` distinguishing `NO_SIGNIFICANT_DETECTION` from `EXTERNAL_SERVICE_UNAVAILABLE`, `NO_COMPATIBLE_OBSERVATIONS`, `UNSUPPORTED_OBSERVATION_PRODUCT`, and `INTERNAL_SOFTWARE_ERROR`.
+2. **Uncertainty Calibration & Edge-Case Verification (`astra-core`, `astra-validation`)**:
+   - Added Pont et al. (2006) correlated red-noise $\beta$-factor scaling and singular-matrix Tikhonov guard in `PhysicalTransitFitter`; held-out 1-sigma `Rp/R*` coverage improved from `37.5%` to `75.0%` (`Phase5DUncertaintyCalibrationTest`).
+   - Verified `NaN`/Inf rejection, duplicate timestamps, constant flux, extreme noise, large gaps, and missing stellar parameters (`Phase5DNumericalEdgeCasesTest`).
+3. **22-Target Real Benchmark & Multi-Process DB Restart Recovery (`astra-validation`, `astra-storage`)**:
+   - `Phase5DBenchmarkAndRegressionTest` achieved `0/22` internal software errors and `5/5` clean handling of the original Phase 5B failed targets (`4` detections from cached MAST `_lc.fits`, `1` clean `EXTERNAL_SERVICE_UNAVAILABLE`).
+   - `Phase5DDatabaseRecoveryTest` verified genuine multi-process JVM restart recovery, 3-thread concurrent DB writes, and SHA-256 corrupted cache detection.
+   - Documented full results in `docs/RELIABILITY_REPORT.md`.
+
+---
 
 ### Phase 5C: PostgreSQL Persistence & Research Intelligence [COMPLETED]
 1. **Normalized PostgreSQL Schema & Managed File Cache (`astra-storage`)**:

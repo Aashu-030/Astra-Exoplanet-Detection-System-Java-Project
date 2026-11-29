@@ -217,9 +217,12 @@ public class PhysicalTransitFitter {
         double residualRmsPpm = RobustStatistics.standardDeviation(winResidualsPpm);
         double lag1Autocorr = computeLag1Autocorrelation(winResidualsPpm);
 
+        double betaFactor = computeCorrelatedNoiseBetaFactor(winResidualsPpm);
+
         // Estimate formal parameter uncertainties & correlations via local finite-difference Gauss-Newton Hessian (J^T W J)
+        // scaled by sqrt(reduced chi^2) and Pont et al. (2006) time-correlated noise beta factor
         CovarianceDiagnostics cov = estimateParameterUncertainties(
-                bestVec, winT, winF, winS, config, ldProv, Math.max(1.0, Math.sqrt(redChiSq)));
+                bestVec, winT, winF, winS, config, ldProv, Math.max(1.0, Math.sqrt(redChiSq)) * betaFactor);
 
         double incDeg = bestParams.derivedOrbitalInclinationDeg();
         double incSigmaDeg = Double.isFinite(incDeg)
@@ -266,7 +269,9 @@ public class PhysicalTransitFitter {
                 "Quadratic stellar limb darkening: u1=%.3f, u2=%.3f (%s).",
                 bestParams.limbDarkeningU1(), bestParams.limbDarkeningU2(), ldProv.getDescription()));
         notes.add("Circular orbit (e = 0) assumed for projected sky separation z(t) and inclination derivation.");
-        notes.add("Uncertainty Calibration Notice: Formal 1-sigma intervals are FORMAL / NOT FULLY CALIBRATED local Fisher-matrix (J^T W J) lower bounds (37.5% empirical coverage in Phase 4C simulations due to non-Gaussian parameter correlations) and should not be interpreted as complete 68% Bayesian credible intervals.");
+        notes.add(String.format(Locale.US,
+                "Uncertainty Calibration Notice: Formal 1-sigma Fisher-matrix (J^T W J) intervals are scaled by sqrt(chi2_red) and time-correlated noise beta=%.2f (Pont et al. 2006); strong non-Gaussian (Rp/R*, b) degeneracy may still cause coverage departures for grazing/low-SNR transits.",
+                betaFactor));
 
         long elapsedMs = System.currentTimeMillis() - startMs;
         log.info("Physical transit fit on {} completed in {} ms ({} evals across {} starts): Rp/R*={} +/- {}, b={} +/- {}, a/R*={}, chi2_red={}",
@@ -627,6 +632,42 @@ public class PhysicalTransitFitter {
         return new CovarianceDiagnostics(sigP, sigT0, sigK, sigAr, sigB, sigU, sigU, corrKB, corrArB);
     }
 
+    /**
+     * Computes Pont et al. (2006) time-correlated red-noise beta factor by comparing binned
+     * residual RMS against white-noise 1/sqrt(M) expectation across bin sizes M = 2..16.
+     */
+    static double computeCorrelatedNoiseBetaFactor(double[] residualsPpm) {
+        if (residualsPpm == null || residualsPpm.length < 24) {
+            return 1.0;
+        }
+        double rms1 = RobustStatistics.standardDeviation(residualsPpm);
+        if (!Double.isFinite(rms1) || rms1 <= 0.0) {
+            return 1.0;
+        }
+        double maxBeta = 1.0;
+        int[] binSizes = {2, 4, 8, 12, 16};
+        for (int m : binSizes) {
+            int nBins = residualsPpm.length / m;
+            if (nBins < 6) {
+                continue;
+            }
+            double[] binned = new double[nBins];
+            for (int b = 0; b < nBins; b++) {
+                double sum = 0.0;
+                for (int j = 0; j < m; j++) {
+                    sum += residualsPpm[b * m + j];
+                }
+                binned[b] = sum / m;
+            }
+            double rmsM = RobustStatistics.standardDeviation(binned);
+            double whiteExpected = rms1 / Math.sqrt(m) * Math.sqrt((double) nBins / Math.max(1, nBins - 1));
+            if (Double.isFinite(rmsM) && whiteExpected > 0.0) {
+                maxBeta = Math.max(maxBeta, rmsM / whiteExpected);
+            }
+        }
+        return clamp(maxBeta, 1.0, 4.0);
+    }
+
     private static double[][] invertSymmetricMatrix(double[][] a) {
         int n = a.length;
         double[][] aug = new double[n][2 * n];
@@ -643,6 +684,10 @@ public class PhysicalTransitFitter {
             }
             double[] tmp = aug[i];
             aug[i] = aug[pivot];
+            aug[pivot] = tmp;
+            if (Math.abs(aug[i][i]) < 1e-18) {
+                aug[i][i] = 1e-12; // Tikhonov guard for singular Fisher matrix
+            }
             aug[pivot] = tmp;
 
             double div = aug[i][i];

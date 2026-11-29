@@ -969,19 +969,9 @@ public class AstraRepository {
 
     private static String classifyFailureCategory(SurveyTargetOutcome o) {
         if (o.getOutcomeStatus() != SurveyTargetOutcome.OutcomeStatus.FAILED) {
-            return null;
+            return o.getOutcomeCategory() != null ? o.getOutcomeCategory().name() : null;
         }
-        String d = o.getDiagnosticMessage().toLowerCase(Locale.ROOT);
-        if (d.contains("timed out") || d.contains("closed") || d.contains("http")) {
-            return "TRANSIENT_NETWORK_TIMEOUT";
-        }
-        if (d.contains("no compatible") || d.contains("unsupported")) {
-            return "UNSUPPORTED_OBSERVATION_PRODUCT";
-        }
-        if (d.contains("too few") || d.contains("baseline") || d.contains("cadence")) {
-            return "INSUFFICIENT_OBSERVATION_COVERAGE";
-        }
-        return "ANALYSIS_ERROR";
+        return o.getOutcomeCategory() != null ? o.getOutcomeCategory().name() : "INTERNAL_SOFTWARE_ERROR";
     }
 
     private static void setNullableDouble(PreparedStatement ps, int idx, double val) throws SQLException {

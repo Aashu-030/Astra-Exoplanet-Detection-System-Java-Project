@@ -619,7 +619,8 @@ public class SurveyIntelligenceView extends BorderPane {
         d.setStyle("-fx-text-fill: #91A6BF; -fx-font-size: 10px;");
         info.getChildren().addAll(t, d);
 
-        Label st = new Label(o.getOutcomeStatus().name());
+        String catLabel = o.getOutcomeCategory() != null ? o.getOutcomeCategory().getDisplayName() : o.getOutcomeStatus().name();
+        Label st = new Label(catLabel);
         st.setStyle("-fx-text-fill: " + badgeColor + "; -fx-font-size: 10px; -fx-font-weight: bold;");
         row.getChildren().addAll(info, st);
 

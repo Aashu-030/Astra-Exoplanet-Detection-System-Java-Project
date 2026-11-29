@@ -101,13 +101,13 @@ public class MastObservationFinder {
 
         URI uri = SecureNetworkPolicy.validateTargetUri(URI.create(MAST_INVOKE_ENDPOINT));
         HttpRequest req = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(45))
+                .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("User-Agent", "ASTRA-SkyVision/1.0")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
 
-        String json = sendWithBoundedRetry(httpClient, req, cancelFlag, 2);
+        String json = sendWithBoundedRetry(httpClient, req, cancelFlag, 1);
 
         List<MastTimeSeriesObservation> results = new ArrayList<>();
         // Parse object blocks in "data": [ {...}, {...} ]
@@ -131,6 +131,11 @@ public class MastObservationFinder {
             }
             String lowerUrl = dataUrl.toLowerCase(Locale.ROOT);
             if (!lowerUrl.endsWith(".fits") && !lowerUrl.endsWith(".fits.gz")) {
+                continue;
+            }
+            // Reject Data Validation Time Series (_dvt.fits), Target Pixel Files (_tp.fits / _lpd-targ.fits), and collateral products
+            if (lowerUrl.contains("_dvt.fits") || lowerUrl.contains("_tp.fits")
+                    || lowerUrl.contains("_targ.fits") || lowerUrl.contains("_cbv")) {
                 continue;
             }
             int slash = dataUrl.lastIndexOf('/');
@@ -166,7 +171,7 @@ public class MastObservationFinder {
         Files.createDirectories(destinationDirectory);
         String safeFile = SecurePathValidator.validateFileName(obs.suggestedFileName(), Set.of("fits", "gz"));
         Path destPath = SecurePathValidator.resolveSecureChild(destinationDirectory, safeFile);
-        if (Files.isRegularFile(destPath) && Files.size(destPath) > 2880) {
+        if (Files.isRegularFile(destPath) && isValidCachedFits(destPath)) {
             log.info("Using cached MAST time-series FITS: {}", destPath);
             return destPath;
         }
@@ -201,15 +206,29 @@ public class MastObservationFinder {
                             HttpRequest.newBuilder(next).timeout(Duration.ofSeconds(60)).GET().build(),
                             HttpResponse.BodyHandlers.ofInputStream());
                 }
+                if (resp.statusCode() == 429 || resp.statusCode() == 503) {
+                    long retryMs = parseRetryAfterMs(resp, 1500L * (attempt + 1));
+                    resp.body().close();
+                    if (attempt < 2) {
+                        Thread.sleep(retryMs);
+                        continue;
+                    }
+                    throw new IOException("MAST rate-limited/unavailable (HTTP " + resp.statusCode() + ")");
+                }
+                if (resp.statusCode() == 400 || resp.statusCode() == 404) {
+                    resp.body().close();
+                    throw new IOException("MAST permanent product error HTTP " + resp.statusCode());
+                }
                 if (resp.statusCode() != 200) {
+                    resp.body().close();
                     throw new IOException("MAST download failed with HTTP " + resp.statusCode());
                 }
 
                 Path tmp = Files.createTempFile(destinationDirectory, "mast_dl_", ".tmp");
                 try (InputStream in = resp.body()) {
                     byte[] bytes = in.readNBytes((int) Math.min(Integer.MAX_VALUE, SecureNetworkPolicy.MAX_DOWNLOAD_BYTES));
-                    if (bytes.length < 2880) {
-                        throw new IOException("Downloaded FITS product truncated (" + bytes.length + " bytes)");
+                    if (bytes.length < 2880 || !hasValidFitsOrGzipMagic(bytes)) {
+                        throw new IOException("Downloaded FITS product invalid/truncated (" + bytes.length + " bytes)");
                     }
                     Files.write(tmp, bytes);
                 }
@@ -218,14 +237,50 @@ public class MastObservationFinder {
                 return destPath;
             } catch (IOException ex) {
                 lastIo = ex;
+                if (ex.getMessage() != null && ex.getMessage().contains("permanent product error")) {
+                    throw ex;
+                }
                 if (attempt < 2) {
+                    long jitter = java.util.concurrent.ThreadLocalRandom.current().nextLong(150, 450);
                     log.warn("Transient MAST download error for {} (attempt {}/3): {}; retrying...",
                             obs.suggestedFileName(), attempt + 1, ex.getMessage());
-                    Thread.sleep(600L * (attempt + 1));
+                    Thread.sleep(600L * (attempt + 1) + jitter);
                 }
             }
         }
         throw lastIo != null ? lastIo : new IOException("MAST download failed for " + obs.suggestedFileName());
+    }
+
+    private static boolean isValidCachedFits(Path path) {
+        try {
+            if (Files.size(path) < 2880) return false;
+            byte[] head = new byte[10];
+            try (InputStream in = Files.newInputStream(path)) {
+                if (in.read(head) < 9) return false;
+            }
+            return hasValidFitsOrGzipMagic(head);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static boolean hasValidFitsOrGzipMagic(byte[] bytes) {
+        if (bytes == null || bytes.length < 9) return false;
+        if ((bytes[0] & 0xFF) == 0x1F && (bytes[1] & 0xFF) == 0x8B) return true; // gzip
+        String header = new String(bytes, 0, 9, StandardCharsets.US_ASCII);
+        return header.startsWith("SIMPLE  =");
+    }
+
+    private static long parseRetryAfterMs(HttpResponse<?> resp, long defaultMs) {
+        return resp.headers().firstValue("Retry-After")
+                .map(v -> {
+                    try {
+                        return Math.min(10_000L, Math.max(500L, Long.parseLong(v.trim()) * 1000L));
+                    } catch (NumberFormatException e) {
+                        return defaultMs;
+                    }
+                })
+                .orElse(defaultMs);
     }
 
     private static String sendWithBoundedRetry(
@@ -238,7 +293,21 @@ public class MastObservationFinder {
             }
             try {
                 HttpResponse<InputStream> resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                if (resp.statusCode() == 429 || resp.statusCode() == 503) {
+                    long retryMs = parseRetryAfterMs(resp, 1500L * (attempt + 1));
+                    resp.body().close();
+                    if (attempt < maxRetries) {
+                        Thread.sleep(retryMs);
+                        continue;
+                    }
+                    throw new IOException("NASA MAST API rate-limited/unavailable: HTTP " + resp.statusCode());
+                }
+                if (resp.statusCode() >= 400 && resp.statusCode() < 500) {
+                    resp.body().close();
+                    throw new IOException("NASA MAST API client error HTTP " + resp.statusCode());
+                }
                 if (resp.statusCode() != 200) {
+                    resp.body().close();
                     throw new IOException("NASA MAST API returned HTTP " + resp.statusCode());
                 }
                 try (InputStream in = resp.body()) {
@@ -246,8 +315,12 @@ public class MastObservationFinder {
                 }
             } catch (IOException ex) {
                 lastIo = ex;
+                if (ex.getMessage() != null && ex.getMessage().contains("client error HTTP")) {
+                    throw ex;
+                }
                 if (attempt < maxRetries) {
-                    Thread.sleep(700L * (attempt + 1));
+                    long jitter = java.util.concurrent.ThreadLocalRandom.current().nextLong(150, 450);
+                    Thread.sleep(700L * (attempt + 1) + jitter);
                 }
             }
         }

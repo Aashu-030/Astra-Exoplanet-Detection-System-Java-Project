@@ -150,6 +150,7 @@ public final class SurveyResultExporter {
             sb.append("      \"raDeg\": ").append(jsonNum(o.getRaDeg())).append(",\n");
             sb.append("      \"decDeg\": ").append(jsonNum(o.getDecDeg())).append(",\n");
             sb.append("      \"outcomeStatus\": ").append(jsonStr(o.getOutcomeStatus().name())).append(",\n");
+            sb.append("      \"outcomeCategory\": ").append(jsonStr(o.getOutcomeCategory() != null ? o.getOutcomeCategory().name() : null)).append(",\n");
             sb.append("      \"dataSourceMode\": ").append(jsonStr(o.getDataSourceMode().name())).append(",\n");
             sb.append("      \"observationsUsed\": ").append(o.getObservationsUsed()).append(",\n");
             sb.append("      \"baselineDays\": ").append(jsonNum(o.getBaselineDays())).append(",\n");

@@ -91,3 +91,7 @@ ASTRA is engineered as a clean, multi-module Maven system. The modules are stric
 ### 8. PostgreSQL Persistence & Research Archive (Phase 5C)
 - **`org.astra.storage`** (`astra-storage`): Versioned PostgreSQL migrations (`V1__initial_schema.sql` via `MigrationRunner` with SHA-256 checksum validation), environment-based `DbConfig`, `ManagedFileCacheService` (SHA-256 verified file references in `~/.astra/cache`), and `AstraRepository` (`PreparedStatement` parameterized queries, transactional saves, SQL `NULL` for missing scientific values, bounded query limits).
 - **`ResearchArchiveView` & `AstraPersistenceBridge`** (`astra-desktop`): 12th ASTRA NEXUS workspace (`--research-archive`) providing live DB health status, Saved Analyses (reopen, rename, duplicate, compare, export JSON, delete), Saved Sky Fields, Previous Surveys, Candidate Library, and Favorite Targets.
+
+### 9. Reliability Engineering & Outcome Taxonomy (Phase 5D)
+- **`AnalysisOutcomeCategory`** (`astra-core`): 11-state taxonomy distinguishing scientific non-detections (`NO_SIGNIFICANT_DETECTION`) from external archive unavailability (`EXTERNAL_SERVICE_UNAVAILABLE`), unsupported products (`UNSUPPORTED_OBSERVATION_PRODUCT`), and internal errors (`INTERNAL_SOFTWARE_ERROR`).
+- **Hardened Ingestion & Uncertainty Calibration**: `MastObservationFinder` filters non-light-curve products (`_dvt.fits`, `_tp.fits`), uses `HTTP_1_1` + jittered backoff + `Retry-After` + FITS magic verification; `PhysicalTransitFitter` applies Pont et al. (2006) time-correlated red-noise $\beta$-factor scaling.

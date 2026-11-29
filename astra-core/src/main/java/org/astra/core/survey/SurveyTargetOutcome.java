@@ -1,5 +1,7 @@
 package org.astra.core.survey;
 
+import org.astra.core.pipeline.AnalysisOutcomeCategory;
+
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -36,6 +38,8 @@ public final class SurveyTargetOutcome {
     private final List<SurveyCandidateResult> candidates;
     private final String diagnosticMessage;
     private final long durationMs;
+    private final AnalysisOutcomeCategory outcomeCategory;
+    private final int retryCount;
 
     public SurveyTargetOutcome(
             String targetName,
@@ -52,6 +56,28 @@ public final class SurveyTargetOutcome {
             List<SurveyCandidateResult> candidates,
             String diagnosticMessage,
             long durationMs) {
+        this(targetName, primaryMission, raDeg, decDeg, outcomeStatus, dataSourceMode,
+                observationsUsed, baselineDays, bestSde, knownCatalogHost, knownCatalogPlanetCount,
+                candidates, diagnosticMessage, durationMs, inferCategory(outcomeStatus, candidates, diagnosticMessage), 0);
+    }
+
+    public SurveyTargetOutcome(
+            String targetName,
+            String primaryMission,
+            double raDeg,
+            double decDeg,
+            OutcomeStatus outcomeStatus,
+            DataSourceMode dataSourceMode,
+            int observationsUsed,
+            double baselineDays,
+            double bestSde,
+            boolean knownCatalogHost,
+            int knownCatalogPlanetCount,
+            List<SurveyCandidateResult> candidates,
+            String diagnosticMessage,
+            long durationMs,
+            AnalysisOutcomeCategory outcomeCategory,
+            int retryCount) {
         this.targetName = Objects.requireNonNull(targetName, "targetName");
         this.primaryMission = primaryMission == null ? "UNKNOWN" : primaryMission;
         this.raDeg = raDeg;
@@ -66,7 +92,49 @@ public final class SurveyTargetOutcome {
         this.candidates = candidates == null ? List.of() : Collections.unmodifiableList(candidates);
         this.diagnosticMessage = diagnosticMessage == null ? "" : diagnosticMessage;
         this.durationMs = durationMs;
+        this.outcomeCategory = outcomeCategory != null ? outcomeCategory : inferCategory(outcomeStatus, candidates, diagnosticMessage);
+        this.retryCount = Math.max(0, retryCount);
     }
+
+    private static AnalysisOutcomeCategory inferCategory(
+            OutcomeStatus status, List<SurveyCandidateResult> cands, String diag) {
+        return switch (status) {
+            case NO_DETECTION -> AnalysisOutcomeCategory.NO_SIGNIFICANT_DETECTION;
+            case SKIPPED -> AnalysisOutcomeCategory.CANCELLED;
+            case CANDIDATE_DETECTED -> {
+                if (cands != null && !cands.isEmpty()) {
+                    yield switch (cands.get(0).getVettingCategory()) {
+                        case TRANSIT_LIKE -> AnalysisOutcomeCategory.DETECTION_CANDIDATE;
+                        case NEEDS_VERIFICATION -> AnalysisOutcomeCategory.ADDITIONAL_VERIFICATION_REQUIRED;
+                        case FALSE_POSITIVE_WARNING -> AnalysisOutcomeCategory.SIGNIFICANT_FALSE_POSITIVE_WARNING;
+                    };
+                }
+                yield AnalysisOutcomeCategory.DETECTION_CANDIDATE;
+            }
+            case FAILED -> {
+                String d = diag == null ? "" : diag.toLowerCase(java.util.Locale.ROOT);
+                if (d.contains("no compatible") || d.contains("found 0 compatible")) {
+                    yield AnalysisOutcomeCategory.NO_COMPATIBLE_OBSERVATIONS;
+                }
+                if (d.contains("unsupported") || d.contains("tpf")) {
+                    yield AnalysisOutcomeCategory.UNSUPPORTED_OBSERVATION_PRODUCT;
+                }
+                if (d.contains("too few") || d.contains("baseline") || d.contains("cadence") || d.contains("insufficient")) {
+                    yield AnalysisOutcomeCategory.INSUFFICIENT_OBSERVATION_COVERAGE;
+                }
+                if (d.contains("timed out") || d.contains("closed") || d.contains("http") || d.contains("rate-limited") || d.contains("unavailable")) {
+                    yield AnalysisOutcomeCategory.EXTERNAL_SERVICE_UNAVAILABLE;
+                }
+                if (d.contains("invalid") || d.contains("nan") || d.contains("non-finite") || d.contains("empty") || d.contains("malformed")) {
+                    yield AnalysisOutcomeCategory.INVALID_INPUT;
+                }
+                yield AnalysisOutcomeCategory.INTERNAL_SOFTWARE_ERROR;
+            }
+        };
+    }
+
+    public AnalysisOutcomeCategory getOutcomeCategory() { return outcomeCategory; }
+    public int getRetryCount() { return retryCount; }
 
     public String getTargetName() { return targetName; }
     public String getPrimaryMission() { return primaryMission; }

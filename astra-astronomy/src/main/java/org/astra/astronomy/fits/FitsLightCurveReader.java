@@ -119,13 +119,27 @@ public class FitsLightCurveReader {
             int timeCol = tableHdu.findColumn(timeColName);
             int fluxCol = tableHdu.findColumn(fluxColName);
             int errCol = tableHdu.findColumn(errColName);
+            if (fluxCol < 0 && fluxType == FluxType.PDCSAP) {
+                fluxCol = tableHdu.findColumn("SAP_FLUX");
+                if (fluxCol >= 0) {
+                    fluxColName = "SAP_FLUX";
+                    errCol = tableHdu.findColumn("SAP_FLUX_ERR");
+                }
+            }
+            if (fluxCol < 0) {
+                fluxCol = tableHdu.findColumn("FLUX");
+                if (fluxCol >= 0) {
+                    fluxColName = "FLUX";
+                    errCol = tableHdu.findColumn("FLUX_ERR");
+                }
+            }
             int qualityCol = tableHdu.findColumn(qualityColName);
 
             if (timeCol < 0) {
-                throw new FitsException("Required column '" + timeColName + "' not found in FITS binary table");
+                throw new FitsException("Unsupported FITS light-curve product: required column '" + timeColName + "' not found");
             }
             if (fluxCol < 0) {
-                throw new FitsException("Required column '" + fluxColName + "' not found in FITS binary table");
+                throw new FitsException("Unsupported FITS light-curve product: missing PDCSAP_FLUX/SAP_FLUX/FLUX");
             }
 
             Object timeDataObj = tableHdu.getColumn(timeCol);
