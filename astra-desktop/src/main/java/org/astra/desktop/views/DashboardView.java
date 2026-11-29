@@ -55,6 +55,13 @@ public class DashboardView extends VBox {
     private final Label qualityVal = new Label("—");
     private final Button nextStageBtn = new Button("Continue to Data Explorer →");
 
+    private final Label cosmosStarsLbl = new Label("Checking DB...");
+    private final Label cosmosPlanetsLbl = new Label("6,470 cataloged");
+    private final Label cosmosObsLbl = new Label("Kepler · K2 · TESS · Gaia · JWST · Hubble · DSS2");
+    private final Label cosmosStorageLbl = new Label("Checking SSD...");
+    private final Label cosmosEngineLbl = new Label("RAPID_SCAN / BLS + ML Advisory (v1.0 COSMOS)");
+    private java.util.function.Consumer<String> onCosmosAction;
+
     public DashboardView(
             AstraState state,
             Runnable onImportFits,
@@ -69,13 +76,16 @@ public class DashboardView extends VBox {
         setSpacing(16);
         setPadding(new Insets(16));
 
+        // 0. COSMOS Observatory Command Hero (Multicolored Entry Points + Live Telemetry)
+        VBox cosmosHero = buildCosmosHeroCard();
+
         // 1. Top KPI Row (4 equal cards)
         HBox kpiRow = new HBox(12);
         kpiRow.getChildren().addAll(
-                AstraComponents.metricCard("TARGET & MISSION", kpiTargetVal, kpiTargetSub, "#38BDF8"),
+                AstraComponents.metricCard("TARGET & MISSION", kpiTargetVal, kpiTargetSub, "#7DD3FC"),
                 AstraComponents.metricCard("OBSERVATIONS & NOISE", kpiObsVal, kpiObsSub, "#34D399"),
-                AstraComponents.metricCard("TOP BLS CANDIDATE", kpiBlsVal, kpiBlsSub, "#818CF8"),
-                AstraComponents.metricCard("CHARACTERIZATION & VETTING", kpiPlanetVal, kpiPlanetSub, "#FBBF24")
+                AstraComponents.metricCard("TOP BLS CANDIDATE", kpiBlsVal, kpiBlsSub, "#A78BFA"),
+                AstraComponents.metricCard("CHARACTERIZATION & VETTING", kpiPlanetVal, kpiPlanetSub, "#F5C76B")
         );
 
         // 2. Action Bar (Quick-Load & Pipeline Actions)
@@ -166,9 +176,72 @@ public class DashboardView extends VBox {
         HBox centerRow = new HBox(12, chartHolder, summaryCard);
         VBox.setVgrow(centerRow, Priority.ALWAYS);
 
-        getChildren().addAll(kpiRow, actionBar, centerRow);
+        getChildren().addAll(cosmosHero, kpiRow, actionBar, centerRow);
         state.addListener(this::refresh);
         refresh();
+    }
+
+    public void setOnCosmosAction(java.util.function.Consumer<String> handler) {
+        this.onCosmosAction = handler;
+    }
+
+    public void updateLiveCosmosTelemetry(long stellarSources, int catalogExoplanets, String storageText, boolean dbConnected) {
+        cosmosStarsLbl.setText(stellarSources > 0
+                ? String.format(Locale.US, "%,d unique sources (%s)", stellarSources, dbConnected ? "PostgreSQL Live" : "Offline")
+                : (dbConnected ? "Connected (0 rows)" : "Offline Mode"));
+        cosmosPlanetsLbl.setText(String.format(Locale.US, "%,d cataloged exoplanets", catalogExoplanets));
+        if (storageText != null && !storageText.isBlank()) {
+            cosmosStorageLbl.setText(storageText);
+        }
+    }
+
+    private VBox buildCosmosHeroCard() {
+        VBox hero = new VBox(10);
+        hero.getStyleClass().add("nexus-card-featured");
+
+        Label title = new Label("ASTRA COSMOS — MULTI-OBSERVATORY RESEARCH COMMAND");
+        title.setStyle("-fx-text-fill: #F5C76B; -fx-font-size: 13px; -fx-font-weight: bold; -fx-letter-spacing: 1.1px;");
+
+        FlowPane telemetry = new FlowPane(18, 6,
+                chip("STARS:", cosmosStarsLbl, "#A78BFA"),
+                chip("EXOPLANETS:", cosmosPlanetsLbl, "#2DD4BF"),
+                chip("OBSERVATORIES:", cosmosObsLbl, "#FB923C"),
+                chip("STORAGE:", cosmosStorageLbl, "#34D399"),
+                chip("ENGINE:", cosmosEngineLbl, "#7DD3FC")
+        );
+
+        Button bPlanet = cosmosBtn("Explore a Planet (ORBITAL)", "btn-primary", "ORBITAL");
+        Button bRandom = cosmosBtn("Random World", "btn-gold", "RANDOM_WORLD");
+        Button bObs = cosmosBtn("Open OBSERVATORY (JWST/Hubble)", "btn-coral", "OBSERVATORY");
+        Button bSpectra = cosmosBtn("Open SPECTRA Lab", "btn-emerald", "SPECTRA");
+        Button bAtlas = cosmosBtn("3D Star Atlas", "btn-secondary", "STAR_ATLAS");
+        Button bSky = cosmosBtn("Sky Vision", "btn-secondary", "SKY_VISION");
+        Button bArchive = cosmosBtn("Resume Research", "btn-secondary", "ARCHIVE");
+
+        FlowPane entryBar = new FlowPane(8, 6, bPlanet, bRandom, bObs, bSpectra, bAtlas, bSky, bArchive);
+        hero.getChildren().addAll(title, telemetry, entryBar);
+        return hero;
+    }
+
+    private HBox chip(String label, Label value, String accentHex) {
+        Label k = new Label(label);
+        k.setStyle("-fx-text-fill: " + accentHex + "; -fx-font-size: 11px; -fx-font-weight: bold;");
+        value.setStyle("-fx-text-fill: #F1F5F9; -fx-font-size: 11.5px; -fx-font-weight: bold;");
+        HBox box = new HBox(5, k, value);
+        box.setAlignment(Pos.CENTER_LEFT);
+        return box;
+    }
+
+    private Button cosmosBtn(String text, String styleClass, String actionId) {
+        Button b = new Button(text);
+        b.getStyleClass().add(styleClass);
+        b.setMinWidth(Region.USE_PREF_SIZE);
+        b.setOnAction(e -> {
+            if (onCosmosAction != null) {
+                onCosmosAction.accept(actionId);
+            }
+        });
+        return b;
     }
 
     public void refresh() {

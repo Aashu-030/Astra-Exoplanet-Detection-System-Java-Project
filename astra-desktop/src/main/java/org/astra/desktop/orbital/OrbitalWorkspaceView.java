@@ -49,6 +49,15 @@ public class OrbitalWorkspaceView extends BorderPane {
     private final Tab tabTransit = new Tab("Transit Simulation");
     private final Tab tabCompare = new Tab("Comparison Lab");
     private final Tab tabAtlas = new Tab("3D Star Atlas");
+    private final Tab tabAtmosphere = new Tab("Atmosphere");
+
+    private final OrbitalPlanetView3D atmoView3D = new OrbitalPlanetView3D(false);
+    private final Label atmoStatusLabel = new Label("No atmospheric measurements available.");
+    private final TextArea atmoDetailsArea = new TextArea();
+    private final org.astra.astronomy.spectra.SpectraArchiveService spectraService =
+            new org.astra.astronomy.spectra.SpectraArchiveService();
+    private java.util.function.Consumer<String> onOpenSpectra;
+    private java.util.function.Consumer<String> onOpenObservatory;
 
     private final Button backBtn = new Button("← Back");
     private final Button forwardBtn = new Button("Forward →");
@@ -161,12 +170,13 @@ public class OrbitalWorkspaceView extends BorderPane {
         tabTransit.setContent(transitView);
         tabCompare.setContent(comparisonView);
         tabAtlas.setContent(starAtlasView);
+        tabAtmosphere.setContent(buildAtmosphereTab());
 
-        for (Tab t : List.of(tabExplorer, tabSystem, tabTransit, tabCompare, tabAtlas)) {
+        for (Tab t : List.of(tabExplorer, tabSystem, tabTransit, tabCompare, tabAtlas, tabAtmosphere)) {
             t.setClosable(false);
         }
 
-        tabs.getTabs().addAll(tabExplorer, tabSystem, tabTransit, tabCompare, tabAtlas);
+        tabs.getTabs().addAll(tabExplorer, tabSystem, tabTransit, tabCompare, tabAtlas, tabAtmosphere);
         tabs.getSelectionModel().selectedItemProperty().addListener((o, oldT, newT) -> {
             if (newT == tabAtlas) {
                 starAtlasView.reloadAtlas();
@@ -281,6 +291,8 @@ public class OrbitalWorkspaceView extends BorderPane {
     private void applyActivePlanet(OrbitalPlanetModel model) {
         this.activePlanet = model;
         planetView3D.setPlanet(model);
+        atmoView3D.setPlanet(model);
+        updateAtmospherePanel(model);
         infoPanel.setPlanet(model, searchService.isFavorite(model.planetName()));
         if (!model.planetName().endsWith("(Reference)")) {
             recentPlanetNames.remove(model.planetName());
@@ -458,5 +470,90 @@ public class OrbitalWorkspaceView extends BorderPane {
 
     public GlobalAstronomicalSearchService getSearchService() {
         return searchService;
+    }
+
+    public void setOnOpenSpectra(java.util.function.Consumer<String> handler) {
+        this.onOpenSpectra = handler;
+    }
+
+    public void setOnOpenObservatory(java.util.function.Consumer<String> handler) {
+        this.onOpenObservatory = handler;
+    }
+
+    public void triggerRandomWorld() {
+        RandomWorldDiscovery.pickRandom(searchService.getLocalCatalog(), randomFilterBox.getValue())
+                .ifPresent(this::explorePlanet);
+    }
+
+    private BorderPane buildAtmosphereTab() {
+        VBox right = new VBox(10);
+        right.setPrefWidth(390);
+        right.setPadding(new Insets(12));
+        right.getStyleClass().add("card-subtle");
+
+        Label badge = new Label("ILLUSTRATIVE ATMOSPHERIC LAYER — NOT MEASURED CLOUD STRUCTURE");
+        badge.getStyleClass().add("badge-warning");
+        badge.setWrapText(true);
+
+        atmoStatusLabel.setWrapText(true);
+        atmoStatusLabel.setStyle("-fx-text-fill: #2DD4BF; -fx-font-weight: bold; -fx-font-size: 12px;");
+
+        atmoDetailsArea.setEditable(false);
+        atmoDetailsArea.setWrapText(true);
+        VBox.setVgrow(atmoDetailsArea, Priority.ALWAYS);
+
+        Button spectraBtn = new Button("Open in ASTRA SPECTRA →");
+        spectraBtn.getStyleClass().add("btn-emerald");
+        spectraBtn.setMaxWidth(Double.MAX_VALUE);
+        spectraBtn.setOnAction(e -> {
+            if (activePlanet != null && onOpenSpectra != null) {
+                onOpenSpectra.accept(activePlanet.planetName());
+            }
+        });
+
+        Button obsBtn = new Button("Discover JWST/Hubble in OBSERVATORY →");
+        obsBtn.getStyleClass().add("btn-coral");
+        obsBtn.setMaxWidth(Double.MAX_VALUE);
+        obsBtn.setOnAction(e -> {
+            if (activePlanet != null && onOpenObservatory != null) {
+                onOpenObservatory.accept(activePlanet.hostName());
+            }
+        });
+
+        right.getChildren().addAll(badge, atmoStatusLabel, atmoDetailsArea, spectraBtn, obsBtn);
+        BorderPane pane = new BorderPane(atmoView3D);
+        pane.setRight(right);
+        BorderPane.setMargin(right, new Insets(8));
+        return pane;
+    }
+
+    private void updateAtmospherePanel(OrbitalPlanetModel model) {
+        if (model == null) return;
+        List<org.astra.astronomy.spectra.SpectraArchiveService.SpectrumDataset> specs =
+                spectraService.findByTarget(model.planetName());
+        StringBuilder sb = new StringBuilder();
+        sb.append("Target: ").append(model.planetName()).append(" (Host: ").append(model.hostName()).append(")\n");
+        sb.append("Equilibrium Temp (Teq): ").append(Double.isFinite(model.equilibriumTempK())
+                ? String.format(Locale.US, "%.0f K", model.equilibriumTempK()) : "Unavailable").append("\n");
+        sb.append("Host Teff: ").append(Double.isFinite(model.stellarTeffK())
+                ? String.format(Locale.US, "%.0f K", model.stellarTeffK()) : "Unavailable").append("\n\n");
+
+        if (specs.isEmpty()) {
+            atmoStatusLabel.setText("Atmospheric Spectroscopy: Unavailable in local published library");
+            sb.append("No published atmospheric transmission/emission spectrum is cached for ")
+                    .append(model.planetName())
+                    .append(".\nUse OBSERVATORY to query MAST for JWST/Hubble observations.");
+        } else {
+            atmoStatusLabel.setText("Published Atmospheric Spectra Available (" + specs.size() + " dataset(s))");
+            for (var s : specs) {
+                sb.append("• ").append(s.observatory()).append(" ").append(s.instrument())
+                        .append(" [").append(s.category().label()).append("]\n  Ref: ").append(s.publication()).append("\n");
+                for (var f : s.findings()) {
+                    sb.append("   - ").append(f.formula()).append(": ").append(f.status().label())
+                            .append(" (").append(f.significance()).append(")\n");
+                }
+            }
+        }
+        atmoDetailsArea.setText(sb.toString());
     }
 }

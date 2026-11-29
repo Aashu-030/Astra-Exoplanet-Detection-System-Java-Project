@@ -19,9 +19,12 @@ import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.core.bls.BlsCandidate;
 import org.astra.core.bls.BlsConfig;
 import org.astra.core.preprocessing.PreprocessingConfig;
+import org.astra.desktop.observatory.ObservatoryWorkspaceView;
 import org.astra.desktop.orbital.OrbitalPlanetModel;
 import org.astra.desktop.orbital.OrbitalWorkspaceView;
 import org.astra.desktop.service.AstraPersistenceBridge;
+import org.astra.desktop.spectra.SpectraWorkspaceView;
+import org.astra.desktop.ui.CosmicBackgroundPane;
 import org.astra.desktop.service.ScientificAnalysisService;
 import org.astra.desktop.state.AstraState;
 import org.astra.desktop.ui.AstraComponents;
@@ -68,6 +71,8 @@ public class AstraDesktopApp extends Application {
             "Research Archive",
             "Precision & Datasets",
             "ASTRA ORBITAL",
+            "ASTRA OBSERVATORY",
+            "ASTRA SPECTRA",
             "Settings"
     );
 
@@ -95,7 +100,10 @@ public class AstraDesktopApp extends Application {
     private ResearchArchiveView researchArchiveView;
     private PrecisionIntelligenceView precisionIntelligenceView;
     private OrbitalWorkspaceView orbitalWorkspaceView;
+    private ObservatoryWorkspaceView observatoryWorkspaceView;
+    private SpectraWorkspaceView spectraWorkspaceView;
     private SettingsView settingsView;
+    private final CosmicBackgroundPane cosmicBackground = new CosmicBackgroundPane();
 
     @Override
     public void start(Stage stage) {
@@ -122,7 +130,8 @@ public class AstraDesktopApp extends Application {
         double[] dims = parseSizeArgs(rawArgs, 1440, 880);
         double sceneW = dims[0];
         double sceneH = dims[1];
-        Scene scene = new Scene(root, sceneW, sceneH);
+        StackPane shellRoot = new StackPane(cosmicBackground, root);
+        Scene scene = new Scene(shellRoot, sceneW, sceneH);
         var cssUrl = getClass().getResource("/css/astra-dark.css");
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
@@ -154,10 +163,15 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.contains("--orbital-transit")
                 || rawArgs.contains("--orbital-compare")
                 || rawArgs.contains("--orbital-atlas")
+                || rawArgs.contains("--orbital-atmosphere")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital"));
-        selectWorkspace(openOrbital ? 12
+        boolean openObservatory = rawArgs.contains("--observatory")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-observatory="));
+        boolean openSpectra = rawArgs.contains("--spectra")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-spectra="));
+        selectWorkspace(openSpectra ? 14 : (openObservatory ? 13 : (openOrbital ? 12
                 : (openPrecisionIntelligence ? 11
-                : (openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0))))));
+                : (openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0))))))));
         if (openOrbital) {
             if (rawArgs.contains("--orbital-system") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-system="))) {
                 orbitalWorkspaceView.selectSubTab(1);
@@ -167,6 +181,8 @@ public class AstraDesktopApp extends Application {
                 orbitalWorkspaceView.selectSubTab(3);
             } else if (rawArgs.contains("--orbital-atlas") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-atlas="))) {
                 orbitalWorkspaceView.selectSubTab(4);
+            } else if (rawArgs.contains("--orbital-atmosphere") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-atmosphere="))) {
+                orbitalWorkspaceView.selectSubTab(5);
             }
         }
         if (openSurveyIntelligence) {
@@ -218,13 +234,19 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-precision="))
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital"));
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital"))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-observatory="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-spectra="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-dashboard="));
         String screenshotDirArg = rawArgs.stream()
                 .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit=")
                         || a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer=")
                         || a.startsWith("--capture-survey=") || a.startsWith("--capture-archive=")
                         || a.startsWith("--capture-precision=")
-                        || a.startsWith("--capture-orbital"))
+                        || a.startsWith("--capture-orbital")
+                        || a.startsWith("--capture-observatory=")
+                        || a.startsWith("--capture-spectra=")
+                        || a.startsWith("--capture-dashboard="))
                 .findFirst().orElse(null);
 
         if (verifyAndExit || screenshotDirArg != null) {
@@ -233,14 +255,20 @@ public class AstraDesktopApp extends Application {
                     || a.startsWith("--capture-survey=")
                     || a.startsWith("--capture-archive=")
                     || a.startsWith("--capture-precision=")
-                    || a.startsWith("--capture-orbital"))) {
+                    || a.startsWith("--capture-orbital")
+                    || a.startsWith("--capture-observatory=")
+                    || a.startsWith("--capture-spectra=")
+                    || a.startsWith("--capture-dashboard="))) {
                 String outFile = rawArgs.stream()
                         .filter(a -> a.startsWith("--capture-skyvision=")
                                 || a.startsWith("--capture-planetexplorer=")
                                 || a.startsWith("--capture-survey=")
                                 || a.startsWith("--capture-archive=")
                                 || a.startsWith("--capture-precision=")
-                                || a.startsWith("--capture-orbital"))
+                                || a.startsWith("--capture-orbital")
+                                || a.startsWith("--capture-observatory=")
+                                || a.startsWith("--capture-spectra=")
+                                || a.startsWith("--capture-dashboard="))
                         .findFirst().orElse("");
                 outFile = outFile.substring(outFile.indexOf('=') + 1);
                 final String finalOutFile = outFile;
@@ -348,6 +376,49 @@ public class AstraDesktopApp extends Application {
                 org.astra.storage.DbConfig.fromEnvironment(),
                 new org.astra.storage.StorageQuotaManager());
         orbitalWorkspaceView = new OrbitalWorkspaceView(state, () -> primaryStage);
+        observatoryWorkspaceView = new ObservatoryWorkspaceView();
+        spectraWorkspaceView = new SpectraWorkspaceView();
+
+        dashboardView.setOnCosmosAction(act -> {
+            switch (act) {
+                case "ORBITAL" -> selectWorkspace(12);
+                case "RANDOM_WORLD" -> {
+                    orbitalWorkspaceView.triggerRandomWorld();
+                    selectWorkspace(12);
+                }
+                case "OBSERVATORY" -> selectWorkspace(13);
+                case "SPECTRA" -> selectWorkspace(14);
+                case "STAR_ATLAS" -> {
+                    orbitalWorkspaceView.selectSubTab(4);
+                    selectWorkspace(12);
+                }
+                case "SKY_VISION" -> selectWorkspace(7);
+                case "ARCHIVE" -> selectWorkspace(10);
+            }
+        });
+
+        observatoryWorkspaceView.setOnCompareInOrbital(m -> {
+            orbitalWorkspaceView.explorePlanet(m);
+            selectWorkspace(12);
+        });
+        observatoryWorkspaceView.setOnOpenInSpectra(t -> {
+            spectraWorkspaceView.selectTargetByName(t);
+            selectWorkspace(14);
+        });
+        spectraWorkspaceView.setOnOpenInOrbital(m -> {
+            orbitalWorkspaceView.explorePlanet(m);
+            selectWorkspace(12);
+        });
+        orbitalWorkspaceView.setOnOpenSpectra(t -> {
+            spectraWorkspaceView.selectTargetByName(t);
+            selectWorkspace(14);
+        });
+        orbitalWorkspaceView.setOnOpenObservatory(t -> {
+            observatoryWorkspaceView.searchTarget(t);
+            selectWorkspace(13);
+        });
+
+        refreshCosmosDashboardTelemetryAsync();
         planetExplorerView.setOnExploreOrbital(model -> {
             orbitalWorkspaceView.explorePlanet(model);
             selectWorkspace(12);
@@ -374,7 +445,8 @@ public class AstraDesktopApp extends Application {
                 dashboardView, dataExplorerView, signalProcessingView, transitDetectionView,
                 planetCharacterizationView, modelingVettingView, resultsExportView,
                 skyVisionView, planetExplorerView, surveyIntelligenceView, researchArchiveView,
-                precisionIntelligenceView, orbitalWorkspaceView, settingsView
+                precisionIntelligenceView, orbitalWorkspaceView, observatoryWorkspaceView,
+                spectraWorkspaceView, settingsView
         ));
         contentHost.getChildren().addAll(views);
     }
@@ -430,11 +502,12 @@ public class AstraDesktopApp extends Application {
                 AstraComponents.ICON_EXPORT, AstraComponents.ICON_SKY_VISION,
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_DETECTION,
                 AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_DETECTION,
-                AstraComponents.ICON_SKY_VISION, AstraComponents.ICON_SETTINGS
+                AstraComponents.ICON_SKY_VISION, AstraComponents.ICON_SKY_VISION,
+                AstraComponents.ICON_PREPROCESS, AstraComponents.ICON_SETTINGS
         };
 
         for (int i = 0; i < navLabels.size(); i++) {
-            if (i == 0 || i == 7 || i == 13) {
+            if (i == 0 || i == 7 || i == 15) {
                 String grp = (i == 0) ? "TELEMETRY & TRANSITS" : (i == 7 ? "IMAGING & CATALOG" : "SYSTEM");
                 Label grpLbl = new Label(grp);
                 grpLbl.getStyleClass().add("nav-group-label");
@@ -559,7 +632,57 @@ public class AstraDesktopApp extends Application {
                 }
             }
         }
+        updateBackgroundPaletteForWorkspace(index);
         refreshHeaderAndStepper();
+    }
+
+    private void updateBackgroundPaletteForWorkspace(int idx) {
+        switch (idx) {
+            case 11 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#F5C76B"),
+                    javafx.scene.paint.Color.web("#FB923C"), javafx.scene.paint.Color.web("#8B5CF6")); // HORIZON / PRECISION
+            case 12 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#8B5CF6"),
+                    javafx.scene.paint.Color.web("#F472B6"), javafx.scene.paint.Color.web("#F5C76B")); // ORBITAL
+            case 13 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#FB923C"),
+                    javafx.scene.paint.Color.web("#A78BFA"), javafx.scene.paint.Color.web("#F5C76B")); // OBSERVATORY
+            case 14 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#2DD4BF"),
+                    javafx.scene.paint.Color.web("#F472B6"), javafx.scene.paint.Color.web("#F5C76B")); // SPECTRA
+            case 9 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#34D399"),
+                    javafx.scene.paint.Color.web("#FB923C"), javafx.scene.paint.Color.web("#8B5CF6")); // Survey
+            default -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#8B5CF6"),
+                    javafx.scene.paint.Color.web("#2DD4BF"), javafx.scene.paint.Color.web("#F5C76B")); // NEXUS
+        }
+    }
+
+    private void refreshCosmosDashboardTelemetryAsync() {
+        new Thread(() -> {
+            long stars = 0L;
+            boolean dbOk = false;
+            try {
+                var cfg = org.astra.storage.DbConfig.fromEnvironment();
+                if (cfg.isConfigured()) {
+                    try (var conn = cfg.openConnection();
+                         var ps = conn.prepareStatement("SELECT COUNT(*) FROM stellar_sources");
+                         var rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            stars = rs.getLong(1);
+                            dbOk = true;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            String freeStr = "—";
+            try {
+                double freeGb = java.nio.file.Files.getFileStore(java.nio.file.Path.of("C:\\")).getUsableSpace()
+                        / (1024.0 * 1024.0 * 1024.0);
+                freeStr = String.format(Locale.US, "%.2f GB Free SSD (25 GiB Ceiling)", freeGb);
+            } catch (Exception ignored) {
+            }
+            final long finalStars = stars;
+            final boolean finalDb = dbOk;
+            final String finalFree = freeStr;
+            Platform.runLater(() -> dashboardView.updateLiveCosmosTelemetry(finalStars, 6470, finalFree, finalDb));
+        }, "cosmos-dashboard-telemetry").start();
     }
 
     private void showCinematicStartupOverlay(BorderPane appRoot) {
