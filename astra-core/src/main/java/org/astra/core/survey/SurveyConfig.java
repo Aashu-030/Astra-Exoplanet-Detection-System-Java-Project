@@ -12,6 +12,7 @@ public final class SurveyConfig {
 
     public static final double MAX_RADIUS_DEG = 1.5;
     public static final int MAX_TARGETS_CAP = 25;
+    public static final double DEFAULT_MIN_SDE = 6.5;
 
     private final String surveyId;
     private final String regionName;
@@ -86,7 +87,7 @@ public final class SurveyConfig {
                 12,
                 3,
                 4,
-                5.5,
+                DEFAULT_MIN_SDE,
                 false,
                 Instant.now());
     }

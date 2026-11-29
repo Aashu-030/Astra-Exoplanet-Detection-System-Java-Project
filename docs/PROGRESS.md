@@ -1,6 +1,19 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–4H & Phase 5A–5D Completed
+## Milestone Status: Phase 1–4H & Phase 5A–6 Completed (Release Candidate)
+
+### Phase 6: Release Engineering, Scientific Reporting, Security & Final Optimization [COMPLETED]
+1. **Scientific PDF Reporting (`astra-desktop`, Apache PDFBox 3.0.3)**:
+   - Implemented `AstraPdfReportGenerator` generating ASTRA-branded multi-page PDFs with embedded scientific charts (detrended light curve, BLS periodogram, phase-folded transit + physical model + residuals), provenance, catalog comparisons, vetting diagnostics, and page numbers for Individual Analyses, Sky Vision, Surveys, and Session Comparisons.
+2. **Threshold Audit, Offline Demo Mode & Security Hardening (`astra-core`, `astra-desktop`, `pom.xml`)**:
+   - Standardized `SurveyConfig.DEFAULT_MIN_SDE = 6.5` and required `SDE >= 7.0` for `DETECTION_CANDIDATE` (`5.5 <= SDE < 7.0` -> `ADDITIONAL_VERIFICATION_REQUIRED`).
+   - Added `--offline-demo` / `Offline Demo` mode loading genuine cached `Kepler-10`, `Kepler-90` Sky Vision, `6,470`-record catalog, and `Kepler-11` survey results.
+   - Added CSV formula injection sanitization (`SurveyResultExporter`), generated SBOM (`docs/sbom_deps.txt`), audited dependencies via OSV.dev, and upgraded `logback` from `1.5.3` to `1.5.25` (eliminating 4 of 6 advisories; remaining 2 affect unused XML/SocketReceiver features).
+3. **Performance Profiling & Final Verification**:
+   - `Phase6ReleaseAndPdfTest` verified all 4 PDF report types, threshold/CSV security checks, and profiled `Kepler-10` (`6,470` catalog in `279 ms`, FITS ingest `94 ms`, preprocess `70 ms`, BLS `373 ms`, physical fit `5,784 ms`, heap delta `101.1 MB`).
+   - Created `docs/RELEASE_READINESS_REPORT.md`, `docs/FINAL_SECURITY_AUDIT.md`, `docs/USER_GUIDE.md`, and `docs/DEMONSTRATION_GUIDE.md`.
+
+---
 
 ### Phase 5D: Reliability Engineering, Failure Elimination & Scientific Robustness [COMPLETED]
 1. **MAST Discovery & FITS Ingestion Hardening (`astra-astronomy`, `astra-core`)**:

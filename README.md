@@ -57,7 +57,7 @@ set JAVA_HOME=C:\Program Files\Java\jdk-27.0.1.0.3
 cd /d C:\astra
 .\mvnw.cmd javafx:run -pl astra-desktop
 ```
-Optional workspace launch flags: `--sky-vision`, `--planet-explorer`, `--survey-intelligence`, `--research-archive`.
+Optional workspace launch flags: `--sky-vision`, `--planet-explorer`, `--survey-intelligence`, `--research-archive`, `--offline-demo`.
 
 ### 5. PostgreSQL Persistence Configuration (Phase 5C)
 Set environment variables (`ASTRA_DB_URL`, `ASTRA_DB_USER`, `ASTRA_DB_PASSWORD`) or create `~/.astra/db.properties` (`astra.db.url`, `astra.db.user`, `astra.db.password`). ASTRA applies versioned migrations automatically on connection and remains usable in offline mode when PostgreSQL is unavailable.
@@ -76,6 +76,10 @@ Set environment variables (`ASTRA_DB_URL`, `ASTRA_DB_USER`, `ASTRA_DB_PASSWORD`)
 * [Sky Vision Architecture (Phase 4F)](docs/SKY_VISION_ARCHITECTURE.md)
 * [Sky Vision Validation Report (Phase 4F)](docs/SKY_VISION_VALIDATION.md)
 * [Phase 5D Reliability Engineering Report](docs/RELIABILITY_REPORT.md)
+* [Phase 6 Release Readiness Report](docs/RELEASE_READINESS_REPORT.md)
+* [Phase 6 Final Security Audit](docs/FINAL_SECURITY_AUDIT.md)
+* [User Guide](docs/USER_GUIDE.md)
+* [Offline & Live Demonstration Guide](docs/DEMONSTRATION_GUIDE.md)
 * [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md)
 * [Architectural Decision Records](docs/DECISIONS.md)
 * [Implementation Progress & Status](docs/PROGRESS.md)

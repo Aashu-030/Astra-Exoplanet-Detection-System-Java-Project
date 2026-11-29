@@ -120,8 +120,18 @@ public class ResultsExportView extends VBox {
                             this::appendLog, statusUpdater));
         });
 
+        Button expPdf = new Button("Export Scientific PDF Report");
+        expPdf.getStyleClass().add("btn-primary");
+        expPdf.setOnAction(e -> {
+            if (state.getDataset() == null) { statusUpdater.accept("Load an observation first."); return; }
+            chooseAndExport(stageSupplier.get(), "astra_scientific_report.pdf", path ->
+                    service.exportAsync("Exported Scientific PDF Report: " + path.getFileName(),
+                            () -> org.astra.desktop.export.AstraPdfReportGenerator.exportIndividualAnalysisPdf(state, path),
+                            this::appendLog, statusUpdater));
+        });
+
         FlowPane btnFlow = new FlowPane(10, 10,
-                expPrepCsv, expBlsJson, expBlsCsv, expCharJson, expCharCsv, expVetJson, expResCsv);
+                expPdf, expPrepCsv, expBlsJson, expBlsCsv, expCharJson, expCharCsv, expVetJson, expResCsv);
 
         VBox exportCard = AstraComponents.sectionCard("Provenance-Tagged Scientific Exports", summaryLbl, btnFlow);
 

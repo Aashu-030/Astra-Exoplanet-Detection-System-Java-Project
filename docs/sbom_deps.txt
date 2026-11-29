@@ -1,0 +1,34 @@
+
+The following files have been resolved:
+   org.astra:astra-core:jar:1.0.0-SNAPSHOT:compile[36m -- module astra.core[0;1;33m (auto)[m
+   org.astra:astra-astronomy:jar:1.0.0-SNAPSHOT:compile[36m -- module astra.astronomy[0;1;33m (auto)[m
+   gov.nasa.gsfc.heasarc:nom-tam-fits:jar:1.19.0:compile[36m -- module nom.tam.fits[0;1;33m (auto)[m
+   com.github.spotbugs:spotbugs-annotations:jar:4.8.3:compile[36m -- module com.github.spotbugs.annotations[0;1m [auto][m
+   com.google.code.findbugs:jsr305:jar:3.0.2:compile[36m -- module jsr305[0;1;33m (auto)[m
+   javax.annotation:javax.annotation-api:jar:1.3.2:compile[36m -- module java.annotation[0;1m [auto][m
+   org.astra:astra-validation:jar:1.0.0-SNAPSHOT:compile[36m -- module astra.validation[0;1;33m (auto)[m
+   org.astra:astra-storage:jar:1.0.0-SNAPSHOT:compile[36m -- module astra.storage[0;1;33m (auto)[m
+   org.postgresql:postgresql:jar:42.7.14:compile[36m -- module org.postgresql.jdbc[0;1m [auto][m
+   org.checkerframework:checker-qual:jar:3.55.1:runtime[36m -- module org.checkerframework.checker.qual[m
+   org.apache.pdfbox:pdfbox:jar:3.0.3:compile[36m -- module org.apache.pdfbox[0;1m [auto][m
+   org.apache.pdfbox:pdfbox-io:jar:3.0.3:compile[36m -- module org.apache.pdfbox.io[0;1m [auto][m
+   org.apache.pdfbox:fontbox:jar:3.0.3:compile[36m -- module org.apache.fontbox[0;1m [auto][m
+   commons-logging:commons-logging:jar:1.3.3:compile[36m -- module org.apache.commons.logging[m
+   org.openjfx:javafx-controls:jar:21.0.2:compile[36m -- module javafx.controlsEmpty[0;1m [auto][m
+   org.openjfx:javafx-controls:jar:win:21.0.2:compile[36m -- module javafx.controls[m
+   org.openjfx:javafx-fxml:jar:21.0.2:compile[36m -- module javafx.fxmlEmpty[0;1m [auto][m
+   org.openjfx:javafx-fxml:jar:win:21.0.2:compile[36m -- module javafx.fxml[m
+   org.openjfx:javafx-graphics:jar:21.0.2:compile[36m -- module javafx.graphicsEmpty[0;1m [auto][m
+   org.openjfx:javafx-graphics:jar:win:21.0.2:compile[36m -- module javafx.graphics[m
+   org.openjfx:javafx-base:jar:21.0.2:compile[36m -- module javafx.baseEmpty[0;1m [auto][m
+   org.openjfx:javafx-base:jar:win:21.0.2:compile[36m -- module javafx.base[m
+   org.slf4j:slf4j-api:jar:2.0.12:compile[36m -- module org.slf4j[m
+   ch.qos.logback:logback-classic:jar:1.5.3:compile[36m -- module ch.qos.logback.classic[m
+   ch.qos.logback:logback-core:jar:1.5.3:compile[36m -- module ch.qos.logback.core[m
+   org.junit.jupiter:junit-jupiter-api:jar:5.10.2:test[36m -- module org.junit.jupiter.api[m
+   org.opentest4j:opentest4j:jar:1.3.0:test[36m -- module org.opentest4j[m
+   org.junit.platform:junit-platform-commons:jar:1.10.2:test[36m -- module org.junit.platform.commons[m
+   org.apiguardian:apiguardian-api:jar:1.1.2:test[36m -- module org.apiguardian.api[m
+   org.junit.jupiter:junit-jupiter-engine:jar:5.10.2:test[36m -- module org.junit.jupiter.engine[m
+   org.junit.platform:junit-platform-engine:jar:1.10.2:test[36m -- module org.junit.platform.engine[m
+

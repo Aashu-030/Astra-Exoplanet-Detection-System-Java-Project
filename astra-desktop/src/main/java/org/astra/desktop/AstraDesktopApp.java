@@ -175,6 +175,9 @@ public class AstraDesktopApp extends Application {
             skyVisionView.loadAndAnalyzePath(skyVisionSample);
         }
 
+        if (rawArgs.contains("--offline-demo")) {
+            activateOfflineDemoMode();
+        }
         boolean verifyAndExit = rawArgs.contains("--verify-and-exit")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-and-exit="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="))
@@ -415,6 +418,12 @@ public class AstraDesktopApp extends Application {
         importBtn.setMinWidth(Region.USE_PREF_SIZE);
         importBtn.setOnAction(e -> openFitsDialog());
 
+        Button demoBtn = new Button("Offline Demo");
+        demoBtn.getStyleClass().add("btn-secondary");
+        demoBtn.setMinWidth(Region.USE_PREF_SIZE);
+        demoBtn.setTooltip(new Tooltip("Load verified cached Kepler-10, Kepler-90 Sky Vision & Kepler-11 Survey offline"));
+        demoBtn.setOnAction(e -> activateOfflineDemoMode());
+
         Button saveBtn = new Button("Save Session");
         saveBtn.getStyleClass().add("btn-secondary");
         saveBtn.setMinWidth(Region.USE_PREF_SIZE);
@@ -425,7 +434,7 @@ public class AstraDesktopApp extends Application {
         runBtn.setMinWidth(Region.USE_PREF_SIZE);
         runBtn.setOnAction(e -> runFullPipelineOnCurrentTarget());
 
-        header.getChildren().addAll(headerWorkspaceTitle, headerTargetBadge, headerStatusBadge, spacer, importBtn, saveBtn, runBtn);
+        header.getChildren().addAll(headerWorkspaceTitle, headerTargetBadge, headerStatusBadge, spacer, demoBtn, importBtn, saveBtn, runBtn);
 
         // Workflow Stepper Bar
         HBox stepper = new HBox(8);
@@ -555,6 +564,24 @@ public class AstraDesktopApp extends Application {
         state.setSourceFilePath(path);
         service.loadFitsAsync(path, signalProcessingView.buildConfig(), autoRunFullPipeline,
                 transitDetectionView.buildConfig(), this::setStatus, null);
+    }
+
+    private void activateOfflineDemoMode() {
+        Path kepler10Q2 = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits");
+        if (Files.exists(kepler10Q2)) {
+            loadFits(kepler10Q2, true);
+        }
+        Path k90 = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler90_field_dss2_red.fits");
+        if (Files.exists(k90)) {
+            skyVisionView.loadAndAnalyzePath(k90);
+        }
+        if (surveyIntelligenceView != null) {
+            surveyIntelligenceView.loadOfflineDemoSurvey();
+        }
+        if (researchArchiveView != null) {
+            researchArchiveView.refreshArchiveAsync();
+        }
+        setStatus("OFFLINE DEMO MODE ACTIVE: Loaded cached Kepler-10, Kepler-90 Sky Vision & Kepler-11 Survey.");
     }
 
     private void saveCurrentSessionAsync() {

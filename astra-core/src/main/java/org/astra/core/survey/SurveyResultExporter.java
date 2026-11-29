@@ -170,7 +170,14 @@ public final class SurveyResultExporter {
 
     private static String csv(String v) {
         if (v == null) return "\"\"";
-        return "\"" + v.replace("\"", "\"\"") + "\"";
+        String safe = v;
+        if (!safe.isEmpty()) {
+            char first = safe.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                safe = "'" + safe; // Prevent CSV formula injection in spreadsheet tools
+            }
+        }
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     private static String num(double v, int decimals) {

@@ -103,13 +103,16 @@ public final class SurveyTargetOutcome {
             case SKIPPED -> AnalysisOutcomeCategory.CANCELLED;
             case CANDIDATE_DETECTED -> {
                 if (cands != null && !cands.isEmpty()) {
-                    yield switch (cands.get(0).getVettingCategory()) {
-                        case TRANSIT_LIKE -> AnalysisOutcomeCategory.DETECTION_CANDIDATE;
+                    SurveyCandidateResult top = cands.get(0);
+                    yield switch (top.getVettingCategory()) {
+                        case TRANSIT_LIKE -> top.getSde() >= 7.0
+                                ? AnalysisOutcomeCategory.DETECTION_CANDIDATE
+                                : AnalysisOutcomeCategory.ADDITIONAL_VERIFICATION_REQUIRED;
                         case NEEDS_VERIFICATION -> AnalysisOutcomeCategory.ADDITIONAL_VERIFICATION_REQUIRED;
                         case FALSE_POSITIVE_WARNING -> AnalysisOutcomeCategory.SIGNIFICANT_FALSE_POSITIVE_WARNING;
                     };
                 }
-                yield AnalysisOutcomeCategory.DETECTION_CANDIDATE;
+                yield AnalysisOutcomeCategory.ADDITIONAL_VERIFICATION_REQUIRED;
             }
             case FAILED -> {
                 String d = diag == null ? "" : diag.toLowerCase(java.util.Locale.ROOT);

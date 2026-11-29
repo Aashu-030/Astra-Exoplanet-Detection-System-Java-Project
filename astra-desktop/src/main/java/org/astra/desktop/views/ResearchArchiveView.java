@@ -166,10 +166,11 @@ public class ResearchArchiveView extends BorderPane {
         Button renameBtn = btn("Rename", "secondary-button", e -> renameSelectedSession());
         Button dupBtn = btn("Duplicate", "secondary-button", e -> duplicateSelectedSession());
         Button compareBtn = btn("Compare Selected (2)", "secondary-button", e -> compareSelectedSessions());
+        Button comparePdfBtn = btn("Comparison PDF", "secondary-button", e -> exportComparisonPdf());
         Button exportBtn = btn("Export JSON", "secondary-button", e -> exportSelectedSessionJson());
         Button deleteBtn = btn("Delete", "danger-button", e -> deleteSelectedSession());
 
-        HBox actions = new HBox(8, reopenBtn, renameBtn, dupBtn, compareBtn, exportBtn, deleteBtn);
+        HBox actions = new HBox(8, reopenBtn, renameBtn, dupBtn, compareBtn, comparePdfBtn, exportBtn, deleteBtn);
         actions.setPadding(new Insets(8, 0, 0, 0));
 
         VBox box = new VBox(8, sessionTable, actions);
@@ -448,6 +449,25 @@ public class ResearchArchiveView extends BorderPane {
                         + "  [B] %s | Target=%s | Epochs=%d | Baseline=%.2fd | Top=%s | Stage=%s",
                 a.sessionName(), a.targetName(), a.epochCount(), a.baselineDays(), pA, a.workflowStage(),
                 b.sessionName(), b.targetName(), b.epochCount(), b.baselineDays(), pB, b.workflowStage()));
+    }
+
+    private void exportComparisonPdf() {
+        var sel = sessionTable.getSelectionModel().getSelectedItems();
+        if (sel.size() != 2) {
+            inspectorArea.setText("Select exactly 2 analysis sessions (Ctrl+Click) to export a Comparative PDF Report.");
+            return;
+        }
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Export Comparative Research Session PDF");
+        fc.setInitialFileName("astra_session_comparison.pdf");
+        File out = fc.showSaveDialog(stageSupplier != null ? stageSupplier.get() : null);
+        if (out == null) return;
+        var a = sel.get(0);
+        var b = sel.get(1);
+        runAsync(() -> {
+            org.astra.desktop.export.AstraPdfReportGenerator.exportSessionComparisonPdf(a, b, out.toPath());
+            bridge.getRepository().recordExport("SESSION_COMPARISON", a.sessionId(), "PDF", out.toPath());
+        }, "Exported comparative PDF report to " + out.getAbsolutePath());
     }
 
     private void exportSelectedSessionJson() {

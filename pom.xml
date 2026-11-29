@@ -27,7 +27,7 @@
         <maven.compiler.release>21</maven.compiler.release>
         <junit.jupiter.version>5.10.2</junit.jupiter.version>
         <slf4j.version>2.0.12</slf4j.version>
-        <logback.version>1.5.3</logback.version>
+        <logback.version>1.5.25</logback.version>
         <openjfx.version>21.0.2</openjfx.version>
         <fits.version>1.19.0</fits.version>
         <postgresql.version>42.7.14</postgresql.version>
@@ -98,6 +98,13 @@
                 <groupId>ch.qos.logback</groupId>
                 <artifactId>logback-classic</artifactId>
                 <version>${logback.version}</version>
+            </dependency>
+
+            <!-- PDF Scientific Reporting (Apache-2.0 License) -->
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>pdfbox</artifactId>
+                <version>3.0.3</version>
             </dependency>
 
             <!-- Testing -->

@@ -95,3 +95,7 @@ ASTRA is engineered as a clean, multi-module Maven system. The modules are stric
 ### 9. Reliability Engineering & Outcome Taxonomy (Phase 5D)
 - **`AnalysisOutcomeCategory`** (`astra-core`): 11-state taxonomy distinguishing scientific non-detections (`NO_SIGNIFICANT_DETECTION`) from external archive unavailability (`EXTERNAL_SERVICE_UNAVAILABLE`), unsupported products (`UNSUPPORTED_OBSERVATION_PRODUCT`), and internal errors (`INTERNAL_SOFTWARE_ERROR`).
 - **Hardened Ingestion & Uncertainty Calibration**: `MastObservationFinder` filters non-light-curve products (`_dvt.fits`, `_tp.fits`), uses `HTTP_1_1` + jittered backoff + `Retry-After` + FITS magic verification; `PhysicalTransitFitter` applies Pont et al. (2006) time-correlated red-noise $\beta$-factor scaling.
+
+### 10. Release Engineering, PDF Reporting & Offline Demo (Phase 6)
+- **`AstraPdfReportGenerator`** (`astra-desktop` + Apache PDFBox 3.0.3): Generates ASTRA-branded multi-page PDF reports with embedded light-curve, BLS periodogram, and phase-folded model/residual charts across Individual Analyses, Sky Vision, Surveys, and Session Comparisons.
+- **Offline Demonstration Mode**: `--offline-demo` / `Offline Demo` header action loads verified cached `Kepler-10`, `Kepler-90`, `Kepler-11` survey, and `6,470`-record catalog data without external network access.

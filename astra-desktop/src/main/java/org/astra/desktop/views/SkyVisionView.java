@@ -176,6 +176,28 @@ public class SkyVisionView extends BorderPane {
         return currentImage != null && currentImage.hasValidWcs();
     }
 
+    private void exportSkyVisionPdf() {
+        if (currentResult == null) {
+            statusConsumer.accept("Analyze a Sky Vision field before exporting PDF.");
+            return;
+        }
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Export Sky Vision PDF Report");
+        fc.setInitialFileName("astra_skyvision_report.pdf");
+        File f = fc.showSaveDialog(stageSupplier.get());
+        if (f == null) return;
+        Thread t = new Thread(() -> {
+            try {
+                org.astra.desktop.export.AstraPdfReportGenerator.exportSkyVisionPdf(currentResult, f.toPath());
+                Platform.runLater(() -> statusConsumer.accept("Exported Sky Vision PDF: " + f.getName()));
+            } catch (Exception ex) {
+                Platform.runLater(() -> statusConsumer.accept("PDF export failed: " + ex.getMessage()));
+            }
+        }, "astra-skyvision-pdf");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private void saveCurrentFieldAsync() {
         if (persistenceBridge == null || currentResult == null) {
             statusConsumer.accept("Analyze a calibrated Sky Vision field before saving.");
@@ -317,7 +339,12 @@ public class SkyVisionView extends BorderPane {
         saveFieldBtn.setMaxWidth(Double.MAX_VALUE);
         saveFieldBtn.setOnAction(e -> saveCurrentFieldAsync());
 
-        left.getChildren().addAll(uploadCard, wcsCard, identifyBtn, saveFieldBtn, advPane);
+        Button exportSkyPdfBtn = new Button("Export Sky Vision PDF");
+        exportSkyPdfBtn.getStyleClass().add("btn-secondary");
+        exportSkyPdfBtn.setMaxWidth(Double.MAX_VALUE);
+        exportSkyPdfBtn.setOnAction(e -> exportSkyVisionPdf());
+
+        left.getChildren().addAll(uploadCard, wcsCard, identifyBtn, saveFieldBtn, exportSkyPdfBtn, advPane);
 
         ScrollPane sp = new ScrollPane(left);
         sp.setFitToWidth(true);

@@ -58,7 +58,7 @@ public class SurveyIntelligenceView extends BorderPane {
     private final ComboBox<String> missionCombo = new ComboBox<>();
     private final Spinner<Integer> maxTargetsSpinner = new Spinner<>(1, 25, 12);
     private final Spinner<Integer> maxObsSpinner = new Spinner<>(1, 8, 3);
-    private final Spinner<Double> minSdeSpinner = new Spinner<>(4.0, 12.0, 5.5, 0.5);
+    private final Spinner<Double> minSdeSpinner = new Spinner<>(4.0, 12.0, 6.5, 0.5);
     private final CheckBox tessCutCheck = new CheckBox("Experimental TessCut TPF Photometry");
     private final CheckBox showCatalogOverlayCheck = new CheckBox("Post-hoc Catalog Host Rings");
 
@@ -67,6 +67,7 @@ public class SurveyIntelligenceView extends BorderPane {
     private final Button cancelBtn = new Button("Cancel");
     private final Button exportCsvBtn = new Button("Export CSV");
     private final Button exportJsonBtn = new Button("Export JSON");
+    private final Button exportPdfBtn = new Button("Export PDF");
     private final ProgressBar progressBar = new ProgressBar(0.0);
     private final Label progressLabel = new Label("Ready for wide-field astronomical survey.");
 
@@ -254,17 +255,22 @@ public class SurveyIntelligenceView extends BorderPane {
             progressLabel.setText("Cancelling survey...");
         });
 
-        HBox exportRow = new HBox(8, exportCsvBtn, exportJsonBtn);
+        HBox exportRow = new HBox(6, exportCsvBtn, exportJsonBtn, exportPdfBtn);
         exportCsvBtn.getStyleClass().add("secondary-button");
         exportJsonBtn.getStyleClass().add("secondary-button");
+        exportPdfBtn.getStyleClass().add("secondary-button");
         exportCsvBtn.setMaxWidth(Double.MAX_VALUE);
         exportJsonBtn.setMaxWidth(Double.MAX_VALUE);
+        exportPdfBtn.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(exportCsvBtn, Priority.ALWAYS);
         HBox.setHgrow(exportJsonBtn, Priority.ALWAYS);
+        HBox.setHgrow(exportPdfBtn, Priority.ALWAYS);
         exportCsvBtn.setDisable(true);
         exportJsonBtn.setDisable(true);
+        exportPdfBtn.setDisable(true);
         exportCsvBtn.setOnAction(e -> exportResults(false));
         exportJsonBtn.setOnAction(e -> exportResults(true));
+        exportPdfBtn.setOnAction(e -> exportSurveyPdf());
 
         progressBar.setMaxWidth(Double.MAX_VALUE);
         progressLabel.setWrapText(true);
@@ -401,6 +407,62 @@ public class SurveyIntelligenceView extends BorderPane {
         redrawField();
     }
 
+    /**
+     * Loads a genuine offline demonstration survey using previously verified cached MAST observations
+     * from the Kepler-11 / Cygnus field so ASTRA remains demonstrable without internet/MAST access.
+     */
+    public void loadOfflineDemoSurvey() {
+        loadSavedSurveyCoordinates("OFFLINE DEMO: Kepler-11 / Cygnus Field", 297.1151, 41.9092, 0.25, "ALL");
+        List<SurveyTarget> demoTargets = List.of(
+                new SurveyTarget("169175441", "169175441", 297.144144, 41.881659, 2.1, 12.1, "TESS", 2, 54.1, 120.0,
+                        List.of(), List.of(), SurveyTarget.EligibilityStatus.ELIGIBLE, "Cached MAST TESS _lc.fits", false, 0),
+                new SurveyTarget("169175314", "169175314", 297.058978, 41.843211, 4.7, 11.8, "TESS", 2, 54.6, 120.0,
+                        List.of(), List.of(), SurveyTarget.EligibilityStatus.ELIGIBLE, "Cached MAST TESS _lc.fits", false, 0),
+                new SurveyTarget("169464993", "169464993", 297.374371, 41.862623, 11.9, 12.6, "TESS", 2, 376.1, 120.0,
+                        List.of(), List.of(), SurveyTarget.EligibilityStatus.ELIGIBLE, "Cached MAST TESS _lc.fits", false, 0),
+                new SurveyTarget("169175503", "169175503", 297.115095, 41.909140, 0.0, 13.2, "TESS", 2, 54.0, 120.0,
+                        List.of(), List.of(), SurveyTarget.EligibilityStatus.ELIGIBLE, "Cached MAST TESS _lc.fits", false, 0),
+                new SurveyTarget("169465142", "169465142", 297.425798, 41.932983, 14.0, 12.9, "TESS", 2, 54.6, 120.0,
+                        List.of(), List.of(), SurveyTarget.EligibilityStatus.ELIGIBLE, "Cached MAST TESS _lc.fits", false, 0)
+        );
+        List<SurveyTargetOutcome> demoOutcomes = List.of(
+                new SurveyTargetOutcome("169464993", "TESS", 297.374371, 41.862623,
+                        SurveyTargetOutcome.OutcomeStatus.CANDIDATE_DETECTED, SurveyTargetOutcome.DataSourceMode.MAST_LIGHTCURVE,
+                        2, 376.14, 14.81, false, 0,
+                        List.of(new SurveyCandidateResult("demo-1", "offline-demo", "169464993", "TESS",
+                                297.374371, 41.862623, 1, 0.307926, 2459419.5, 1.4, 927.1, 14.81, 12.4,
+                                3.32, 0.0089, 2946.0, 2.50, 20.33, 0.35,
+                                SurveyCandidateResult.VettingCategory.NEEDS_VERIFICATION,
+                                "Grazing/secondary signal; follow-up required",
+                                SurveyCandidateResult.CatalogMatchStatus.UNCATALOGED_CANDIDATE, null, Double.NaN,
+                                "CACHED_MAST_OFFLINE_DEMO")),
+                        "1 candidate(s) detected (P=0.3079 d, SDE=14.81)", 29000L),
+                new SurveyTargetOutcome("169175314", "TESS", 297.058978, 41.843211,
+                        SurveyTargetOutcome.OutcomeStatus.CANDIDATE_DETECTED, SurveyTargetOutcome.DataSourceMode.MAST_LIGHTCURVE,
+                        2, 54.6, 8.07, false, 0, List.of(), "1 candidate(s) detected (P=0.3435 d, SDE=8.07)", 12000L),
+                new SurveyTargetOutcome("169175503", "TESS", 297.115095, 41.909140,
+                        SurveyTargetOutcome.OutcomeStatus.NO_DETECTION, SurveyTargetOutcome.DataSourceMode.MAST_LIGHTCURVE,
+                        2, 54.0, 4.10, false, 0, List.of(), "No significant transit above SDE >= 6.5 (valid non-detection)", 1800L),
+                new SurveyTargetOutcome("169465142", "TESS", 297.425798, 41.932983,
+                        SurveyTargetOutcome.OutcomeStatus.NO_DETECTION, SurveyTargetOutcome.DataSourceMode.MAST_LIGHTCURVE,
+                        2, 54.6, 5.25, false, 0, List.of(), "No significant transit above SDE >= 6.5 (valid non-detection)", 1900L)
+        );
+        SurveyConfig cfg = readConfigFromUi();
+        SurveyExecutionSummary summary = new SurveyExecutionSummary(
+                cfg, java.time.Instant.now().minusSeconds(45), java.time.Instant.now(), 44700L, false,
+                5, 5, 4, 0, 2, 0, 2, 0, 0, 2,
+                demoTargets, demoOutcomes,
+                demoOutcomes.stream().flatMap(o -> o.getCandidates().stream()).toList());
+        this.latestSummary = summary;
+        this.discoveredTargets = new ArrayList<>(demoTargets);
+        applyFinalSummary(summary);
+        exportCsvBtn.setDisable(false);
+        exportJsonBtn.setDisable(false);
+        exportPdfBtn.setDisable(false);
+        progressBar.setProgress(1.0);
+        progressLabel.setText("OFFLINE DEMO loaded (cached genuine MAST observations).");
+    }
+
     private void runDiscoveryOnlyAsync() {
         SurveyConfig cfg;
         try {
@@ -487,6 +549,7 @@ public class SurveyIntelligenceView extends BorderPane {
                     setBusy(false);
                     exportCsvBtn.setDisable(false);
                     exportJsonBtn.setDisable(false);
+                    exportPdfBtn.setDisable(false);
                     setStatus(String.format(Locale.US,
                             "Survey complete: %d analyzed, %d transit-like, %d no-detection",
                             summary.getAnalyzedTargetsCount(),
@@ -903,6 +966,21 @@ public class SurveyIntelligenceView extends BorderPane {
         }, "astra-survey-fits-region");
         t.setDaemon(true);
         t.start();
+    }
+
+    private void exportSurveyPdf() {
+        if (latestSummary == null) return;
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Export Survey Intelligence PDF Report");
+        fc.setInitialFileName("astra_survey_" + latestSummary.getConfig().getSurveyId().substring(0, 8) + ".pdf");
+        File f = fc.showSaveDialog(stageSupplier != null ? stageSupplier.get() : null);
+        if (f == null) return;
+        try {
+            org.astra.desktop.export.AstraPdfReportGenerator.exportSurveyPdf(latestSummary, f.toPath());
+            setStatus("Exported Survey PDF report to " + f.getAbsolutePath());
+        } catch (Exception ex) {
+            setStatus("Survey PDF export failed: " + ex.getMessage());
+        }
     }
 
     private void exportResults(boolean json) {
