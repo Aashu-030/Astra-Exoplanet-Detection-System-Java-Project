@@ -56,12 +56,14 @@ public class OrbitalWorkspaceView extends BorderPane {
     private final ContextMenu searchPopup = new ContextMenu();
     private final ComboBox<RandomWorldDiscovery.FilterPreset> randomFilterBox = new ComboBox<>();
     private final ComboBox<String> favoritesBox = new ComboBox<>();
+    private final ComboBox<String> recentBox = new ComboBox<>();
     private final ToggleButton audioToggle = new ToggleButton("Audio: Off");
     private final ToggleButton infoToggle = new ToggleButton("Info Panel");
     private final Button presentationBtn = new Button("Presentation Mode");
 
     private final Deque<OrbitalPlanetModel> backStack = new ArrayDeque<>();
     private final Deque<OrbitalPlanetModel> forwardStack = new ArrayDeque<>();
+    private final Deque<String> recentPlanetNames = new ArrayDeque<>(12);
     private OrbitalPlanetModel activePlanet;
 
     private final Supplier<Stage> stageSupplier;
@@ -110,6 +112,14 @@ public class OrbitalWorkspaceView extends BorderPane {
             }
         });
 
+        recentBox.setPromptText("Recent");
+        recentBox.setOnAction(e -> {
+            String sel = recentBox.getValue();
+            if (sel != null && !sel.isBlank()) {
+                searchService.findExactPlanet(sel).ifPresent(this::explorePlanet);
+            }
+        });
+
         Button screenshotBtn = new Button("Screenshot");
         screenshotBtn.getStyleClass().add("btn-secondary");
         screenshotBtn.setOnAction(e -> exportActiveScreenshot());
@@ -132,7 +142,7 @@ public class OrbitalWorkspaceView extends BorderPane {
 
         FlowPane topBar = new FlowPane(8, 6,
                 backBtn, forwardBtn, globalSearchField,
-                randomFilterBox, randomBtn, favoritesBox,
+                randomFilterBox, randomBtn, favoritesBox, recentBox,
                 infoToggle, screenshotBtn, audioToggle, presentationBtn
         );
         topBar.setPadding(new Insets(8, 12, 8, 12));
@@ -191,6 +201,7 @@ public class OrbitalWorkspaceView extends BorderPane {
         systemView.setOnExplorePlanet(this::explorePlanet);
         starAtlasView.setOnExploreStar(this::explorePlanet);
         planetView3D.setFullscreenHandler(this::launchPresentationMode);
+        planetView3D.setPresetChangeHandler(p -> savePrefs());
 
         sceneProperty().addListener((obs, oldS, newS) -> {
             if (newS != null) {
@@ -205,7 +216,14 @@ public class OrbitalWorkspaceView extends BorderPane {
     private void loadPreferencesAndCatalog() {
         OrbitalPreferences.PrefsData prefs = OrbitalPreferences.load();
         searchService.loadFavorites(prefs.favorites());
+        recentPlanetNames.clear();
+        recentPlanetNames.addAll(prefs.recentPlanets());
         refreshFavoritesBox();
+        refreshRecentBox();
+        try {
+            planetView3D.setGraphicsPreset(ProceduralPlanetRenderer.GraphicsPreset.valueOf(prefs.graphicsPreset()));
+        } catch (IllegalArgumentException ignored) {
+        }
         if (astraState != null) {
             planetView3D.setReducedMotion(astraState.isReducedMotion() || prefs.reducedMotion());
             systemView.setReducedMotion(astraState.isReducedMotion() || prefs.reducedMotion());
@@ -264,6 +282,14 @@ public class OrbitalWorkspaceView extends BorderPane {
         this.activePlanet = model;
         planetView3D.setPlanet(model);
         infoPanel.setPlanet(model, searchService.isFavorite(model.planetName()));
+        if (!model.planetName().endsWith("(Reference)")) {
+            recentPlanetNames.remove(model.planetName());
+            recentPlanetNames.addFirst(model.planetName());
+            while (recentPlanetNames.size() > 10) {
+                recentPlanetNames.removeLast();
+            }
+            refreshRecentBox();
+        }
         backBtn.setDisable(backStack.isEmpty());
         forwardBtn.setDisable(forwardStack.isEmpty());
     }
@@ -324,6 +350,10 @@ public class OrbitalWorkspaceView extends BorderPane {
 
     private void refreshFavoritesBox() {
         favoritesBox.getItems().setAll(searchService.getFavorites());
+    }
+
+    private void refreshRecentBox() {
+        recentBox.getItems().setAll(recentPlanetNames);
     }
 
     private void exportActiveScreenshot() {
@@ -419,8 +449,10 @@ public class OrbitalWorkspaceView extends BorderPane {
         OrbitalPreferences.save(
                 astraState != null && astraState.isReducedMotion(),
                 audioToggle.isSelected(),
+                planetView3D.getGraphicsPreset().name(),
                 activePlanet != null ? activePlanet.planetName() : "TRAPPIST-1 e",
-                searchService.getFavorites()
+                searchService.getFavorites(),
+                recentPlanetNames
         );
     }
 

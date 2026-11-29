@@ -233,8 +233,14 @@ public class StellarSystemSimulatorView extends BorderPane {
         double teff = planets.isEmpty() ? 5500.0
                 : (Double.isFinite(planets.get(0).stellarTeffK()) ? planets.get(0).stellarTeffK() : 5500.0);
         Color starColor = OrbitalPlanetView3D.stellarColorFromTeff(teff);
+        javafx.scene.image.WritableImage glowImg = new javafx.scene.image.WritableImage(2, 2);
+        for (int gx = 0; gx < 2; gx++) {
+            for (int gy = 0; gy < 2; gy++) {
+                glowImg.getPixelWriter().setColor(gx, gy, starColor);
+            }
+        }
         PhongMaterial starMat = new PhongMaterial(starColor);
-        starMat.setSelfIlluminationMap(null);
+        starMat.setSelfIlluminationMap(glowImg);
 
         boolean circumbinary = hostName.toLowerCase(Locale.ROOT).contains("kepler-16")
                 || hostName.toLowerCase(Locale.ROOT).contains("kepler-47");
@@ -247,9 +253,11 @@ public class StellarSystemSimulatorView extends BorderPane {
             starB.setTranslateX(20);
             systemGroup.getChildren().addAll(starA, starB);
         } else {
-            Sphere star = new Sphere(26.0, 32);
+            Sphere star = new Sphere(26.0, 36);
             star.setMaterial(starMat);
-            systemGroup.getChildren().add(star);
+            Sphere corona = new Sphere(33.0, 28);
+            corona.setMaterial(new PhongMaterial(new Color(starColor.getRed(), starColor.getGreen(), starColor.getBlue(), 0.22)));
+            systemGroup.getChildren().addAll(star, corona);
         }
 
         double maxA = planets.stream()

@@ -47,7 +47,7 @@ public class OrbitalPlanetView3D extends StackPane {
     private Sphere atmosphereSphere;
     private MeshView ringMesh;
     private final PointLight starLight = new PointLight(Color.rgb(255, 246, 232));
-    private final AmbientLight ambientLight = new AmbientLight(Color.rgb(46, 54, 74));
+    private final AmbientLight ambientLight = new AmbientLight(Color.rgb(34, 42, 62));
 
     private SubScene subScene;
     private final VBox loadingOverlay = new VBox(8);
@@ -68,6 +68,7 @@ public class OrbitalPlanetView3D extends StackPane {
     private double lastMouseY;
     private double planetSpinDeg = 0.0;
     private Runnable fullscreenHandler;
+    private java.util.function.Consumer<ProceduralPlanetRenderer.GraphicsPreset> presetChangeHandler;
 
     private final AnimationTimer spinTimer = new AnimationTimer() {
         private long lastNs = 0;
@@ -204,6 +205,9 @@ public class OrbitalPlanetView3D extends StackPane {
                 ProceduralPlanetRenderer.GraphicsPreset selected = qualityBox.getValue();
                 if (selected != null && selected != currentPreset) {
                     currentPreset = selected;
+                    if (presetChangeHandler != null) {
+                        presetChangeHandler.accept(selected);
+                    }
                     if (currentModel != null) {
                         setPlanet(currentModel);
                     }
@@ -235,6 +239,21 @@ public class OrbitalPlanetView3D extends StackPane {
 
     public void setFullscreenHandler(Runnable handler) {
         this.fullscreenHandler = handler;
+    }
+
+    public void setPresetChangeHandler(java.util.function.Consumer<ProceduralPlanetRenderer.GraphicsPreset> handler) {
+        this.presetChangeHandler = handler;
+    }
+
+    public ProceduralPlanetRenderer.GraphicsPreset getGraphicsPreset() {
+        return currentPreset;
+    }
+
+    public void setGraphicsPreset(ProceduralPlanetRenderer.GraphicsPreset preset) {
+        if (preset != null) {
+            this.currentPreset = preset;
+            qualityBox.setValue(preset);
+        }
     }
 
     public void setReducedMotion(boolean reducedMotion) {
@@ -302,11 +321,22 @@ public class OrbitalPlanetView3D extends StackPane {
         planetSphere.setMaterial(mat);
         planetAssembly.getChildren().add(planetSphere);
 
-        atmosphereSphere = new Sphere(92.0, Math.max(20, divs / 2));
+        atmosphereSphere = new Sphere(92.4, Math.max(28, divs / 2));
         PhongMaterial atmoMat = new PhongMaterial(textures.atmosphereColor());
         atmoMat.setSpecularColor(Color.TRANSPARENT);
         atmosphereSphere.setMaterial(atmoMat);
         planetAssembly.getChildren().add(atmosphereSphere);
+
+        Sphere outerGlow = new Sphere(95.2, Math.max(24, divs / 2));
+        Color glowCol = new Color(
+                textures.atmosphereColor().getRed(),
+                textures.atmosphereColor().getGreen(),
+                textures.atmosphereColor().getBlue(),
+                Math.min(0.11, textures.atmosphereColor().getOpacity() * 0.45));
+        PhongMaterial glowMat = new PhongMaterial(glowCol);
+        glowMat.setSpecularColor(Color.TRANSPARENT);
+        outerGlow.setMaterial(glowMat);
+        planetAssembly.getChildren().add(outerGlow);
 
         if (textures.hasRings()) {
             ringMesh = buildRingMesh(115.0f, 178.0f, 64);

@@ -21,8 +21,10 @@ public final class OrbitalPreferences {
     public record PrefsData(
             boolean reducedMotion,
             boolean audioEnabled,
+            String graphicsPreset,
             String lastPlanet,
-            List<String> favorites
+            List<String> favorites,
+            List<String> recentPlanets
     ) {}
 
     public static PrefsData load() {
@@ -35,24 +37,35 @@ public final class OrbitalPreferences {
         }
         boolean reduced = Boolean.parseBoolean(props.getProperty("reducedMotion", "false"));
         boolean audio = Boolean.parseBoolean(props.getProperty("audioEnabled", "false"));
+        String graphicsPreset = props.getProperty("graphicsPreset", "MEDIUM");
         String lastPlanet = props.getProperty("lastPlanet", "TRAPPIST-1 e");
         String favRaw = props.getProperty("favorites", "");
         List<String> favs = favRaw.isBlank() ? List.of() : Arrays.stream(favRaw.split("\\|"))
                 .map(String::trim).filter(s -> !s.isBlank()).toList();
-        return new PrefsData(reduced, audio, lastPlanet, favs);
+        String recRaw = props.getProperty("recentPlanets", "");
+        List<String> recents = recRaw.isBlank() ? List.of() : Arrays.stream(recRaw.split("\\|"))
+                .map(String::trim).filter(s -> !s.isBlank()).toList();
+        return new PrefsData(reduced, audio, graphicsPreset, lastPlanet, favs, recents);
     }
 
-    public static void save(boolean reducedMotion, boolean audioEnabled, String lastPlanet, Collection<String> favorites) {
+    public static void save(boolean reducedMotion, boolean audioEnabled, String graphicsPreset,
+                            String lastPlanet, Collection<String> favorites, Collection<String> recentPlanets) {
         try {
             Files.createDirectories(PREFS_PATH.getParent());
             Properties props = new Properties();
             props.setProperty("reducedMotion", Boolean.toString(reducedMotion));
             props.setProperty("audioEnabled", Boolean.toString(audioEnabled));
+            if (graphicsPreset != null && !graphicsPreset.isBlank()) {
+                props.setProperty("graphicsPreset", graphicsPreset);
+            }
             if (lastPlanet != null && !lastPlanet.isBlank()) {
                 props.setProperty("lastPlanet", lastPlanet);
             }
             if (favorites != null && !favorites.isEmpty()) {
                 props.setProperty("favorites", String.join("|", favorites));
+            }
+            if (recentPlanets != null && !recentPlanets.isEmpty()) {
+                props.setProperty("recentPlanets", String.join("|", recentPlanets));
             }
             try (OutputStream out = Files.newOutputStream(PREFS_PATH)) {
                 props.store(out, "ASTRA ORBITAL Preferences");

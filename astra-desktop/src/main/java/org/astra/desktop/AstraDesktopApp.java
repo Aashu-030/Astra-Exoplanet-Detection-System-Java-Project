@@ -127,6 +127,11 @@ public class AstraDesktopApp extends Application {
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
         }
+        boolean quietLaunch = rawArgs.contains("--verify-and-exit")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-"));
+        if (!quietLaunch && !state.isReducedMotion()) {
+            showCinematicStartupOverlay(root);
+        }
         stage.setScene(scene);
         stage.setWidth(sceneW);
         stage.setHeight(sceneH);
@@ -351,6 +356,18 @@ public class AstraDesktopApp extends Application {
             orbitalWorkspaceView.explorePlanet(model);
             selectWorkspace(12);
         });
+        transitDetectionView.setOnExploreOrbital(model -> {
+            orbitalWorkspaceView.explorePlanet(model);
+            selectWorkspace(12);
+        });
+        surveyIntelligenceView.setOnExploreOrbital(model -> {
+            orbitalWorkspaceView.explorePlanet(model);
+            selectWorkspace(12);
+        });
+        researchArchiveView.setOnExploreOrbital(model -> {
+            orbitalWorkspaceView.explorePlanet(model);
+            selectWorkspace(12);
+        });
         settingsView = new SettingsView(state);
 
         views.addAll(List.of(
@@ -543,6 +560,47 @@ public class AstraDesktopApp extends Application {
             }
         }
         refreshHeaderAndStepper();
+    }
+
+    private void showCinematicStartupOverlay(BorderPane appRoot) {
+        if (!(appRoot.getCenter() instanceof StackPane centerHost)) {
+            return;
+        }
+        VBox splash = new VBox(10);
+        splash.setAlignment(Pos.CENTER);
+        splash.setStyle("-fx-background-color: rgba(5,8,20,0.94);");
+        Node mark = AstraComponents.nexusBrandmark(48);
+        Label title = new Label("ASTRA ORBITAL");
+        title.setStyle("-fx-text-fill: #f1f5f9; -fx-font-size: 26px; -fx-font-weight: bold; -fx-letter-spacing: 3px;");
+        Label sub = new Label("Astronomical Signal & Transit Research Analyzer  •  NEXUS Observatory");
+        sub.setStyle("-fx-text-fill: #7dd3fc; -fx-font-size: 12px;");
+        Button skipBtn = new Button("Skip Intro");
+        skipBtn.getStyleClass().add("btn-secondary");
+        splash.getChildren().addAll(mark, title, sub, skipBtn);
+        centerHost.getChildren().add(splash);
+
+        javafx.animation.ScaleTransition pulse = new javafx.animation.ScaleTransition(Duration.millis(850), mark);
+        pulse.setFromX(0.92);
+        pulse.setFromY(0.92);
+        pulse.setToX(1.06);
+        pulse.setToY(1.06);
+        pulse.setAutoReverse(true);
+        pulse.setCycleCount(2);
+        pulse.play();
+
+        FadeTransition fadeOut = new FadeTransition(Duration.millis(550), splash);
+        fadeOut.setDelay(Duration.millis(1200));
+        fadeOut.setFromValue(1.0);
+        fadeOut.setToValue(0.0);
+        fadeOut.setOnFinished(e -> centerHost.getChildren().remove(splash));
+        fadeOut.play();
+
+        skipBtn.setOnAction(e -> {
+            fadeOut.stop();
+            pulse.stop();
+            centerHost.getChildren().remove(splash);
+        });
+        splash.setOnMouseClicked(e -> skipBtn.fire());
     }
 
     private void loadNexusFonts() {

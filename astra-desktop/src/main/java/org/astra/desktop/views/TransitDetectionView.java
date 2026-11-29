@@ -43,6 +43,11 @@ public class TransitDetectionView extends VBox {
     private final TextField maxDurField = new TextField();
     private final TextField minTrField = new TextField();
     private boolean updatingSelection = false;
+    private Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital;
+
+    public void setOnExploreOrbital(Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital) {
+        this.onExploreOrbital = onExploreOrbital;
+    }
 
     public TransitDetectionView(
             AstraState state,
@@ -105,7 +110,26 @@ public class TransitDetectionView extends VBox {
         nextBtn.getStyleClass().add("btn-accent-violet");
         nextBtn.setOnAction(e -> onRunModelingAndVetting.run());
 
-        actionRow.getChildren().addAll(runBlsBtn, cancelBtn, blsProgress, transitEventSelector, spacer, nextBtn);
+        Button orbitalBtn = new Button("Explore in ORBITAL");
+        orbitalBtn.getStyleClass().add("btn-secondary");
+        orbitalBtn.setOnAction(e -> {
+            if (onExploreOrbital != null) {
+                BlsCandidate c = state.getSelectedCandidate();
+                String target = state.getDataset() != null ? state.getDataset().getMetadata().targetId() : "Detected Target";
+                double rp = state.getPhysicalCharacterization() != null
+                        ? state.getPhysicalCharacterization().planetRadiusEarthMonteCarlo().value()
+                        : (c != null ? Math.sqrt(Math.max(0.0, c.transitDepth())) * 109.076 : 1.0);
+                double p = c != null ? c.periodDays() : 3.5;
+                double a = state.getPhysicalCharacterization() != null
+                        ? state.getPhysicalCharacterization().semiMajorAxisAuMonteCarlo().value() : Double.NaN;
+                double teq = state.getPhysicalCharacterization() != null
+                        ? state.getPhysicalCharacterization().equilibriumTempKelvinMonteCarlo().value() : Double.NaN;
+                onExploreOrbital.accept(org.astra.desktop.orbital.OrbitalPlanetModel.fromDetectedCandidate(
+                        target + " b", target, rp, p, a, teq, 1.0, 1.0, 5772.0, "Fitted"));
+            }
+        });
+
+        actionRow.getChildren().addAll(runBlsBtn, cancelBtn, blsProgress, transitEventSelector, spacer, orbitalBtn, nextBtn);
 
         // Collapsible Advanced BLS Config
         GridPane cfgGrid = new GridPane();

@@ -163,6 +163,18 @@ public class ResearchArchiveView extends BorderPane {
         VBox.setVgrow(sessionTable, Priority.ALWAYS);
 
         Button reopenBtn = btn("Reopen Analysis", "primary-button", e -> reopenSelectedSession());
+        Button exploreOrbitalBtn = btn("Explore in ORBITAL", "secondary-button", e -> {
+            PersistenceModels.SavedAnalysisSession sel = sessionTable.getSelectionModel().getSelectedItem();
+            if (sel != null && onExploreOrbital != null) {
+                String t = sel.targetName() != null ? sel.targetName() : "Archived Target";
+                double rp = (sel.candidates() != null && !sel.candidates().isEmpty())
+                        ? sel.candidates().get(0).planetRadiusEarth() : Double.NaN;
+                double p = (sel.candidates() != null && !sel.candidates().isEmpty())
+                        ? sel.candidates().get(0).periodDays() : Double.NaN;
+                onExploreOrbital.accept(org.astra.desktop.orbital.OrbitalPlanetModel.fromDetectedCandidate(
+                        t + " b", t, rp, p, Double.NaN, Double.NaN, 1.0, 1.0, 5772.0, "Cataloged"));
+            }
+        });
         Button renameBtn = btn("Rename", "secondary-button", e -> renameSelectedSession());
         Button dupBtn = btn("Duplicate", "secondary-button", e -> duplicateSelectedSession());
         Button compareBtn = btn("Compare Selected (2)", "secondary-button", e -> compareSelectedSessions());
@@ -170,7 +182,7 @@ public class ResearchArchiveView extends BorderPane {
         Button exportBtn = btn("Export JSON", "secondary-button", e -> exportSelectedSessionJson());
         Button deleteBtn = btn("Delete", "danger-button", e -> deleteSelectedSession());
 
-        HBox actions = new HBox(8, reopenBtn, renameBtn, dupBtn, compareBtn, comparePdfBtn, exportBtn, deleteBtn);
+        HBox actions = new HBox(8, reopenBtn, exploreOrbitalBtn, renameBtn, dupBtn, compareBtn, comparePdfBtn, exportBtn, deleteBtn);
         actions.setPadding(new Insets(8, 0, 0, 0));
 
         VBox box = new VBox(8, sessionTable, actions);
@@ -389,6 +401,12 @@ public class ResearchArchiveView extends BorderPane {
                 refreshArchiveAsync();
             });
         }, null));
+    }
+
+    private Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital;
+
+    public void setOnExploreOrbital(Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital) {
+        this.onExploreOrbital = onExploreOrbital;
     }
 
     private void reopenSelectedSession() {

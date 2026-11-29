@@ -656,8 +656,26 @@ public class SurveyIntelligenceView extends BorderPane {
         openBtn.setMaxWidth(Double.MAX_VALUE);
         openBtn.setOnAction(e -> openTargetInPipeline(c.getTargetName(), c.getRaDeg(), c.getDecDeg()));
 
-        card.getChildren().addAll(top, metrics, catLbl, openBtn);
+        Button orbitalBtn = new Button("Explore in ORBITAL");
+        orbitalBtn.getStyleClass().add("secondary-button");
+        orbitalBtn.setMaxWidth(Double.MAX_VALUE);
+        orbitalBtn.setOnAction(e -> {
+            if (onExploreOrbital != null) {
+                double rp = c.getRadiusEarth() > 0 ? c.getRadiusEarth() : 1.5;
+                onExploreOrbital.accept(org.astra.desktop.orbital.OrbitalPlanetModel.fromDetectedCandidate(
+                        c.getTargetName() + " b", c.getTargetName(), rp, c.getPeriodDays(),
+                        Double.NaN, c.getEquilibriumTempK(), 1.0, 1.0, 5772.0, "Fitted"));
+            }
+        });
+
+        card.getChildren().addAll(top, metrics, catLbl, openBtn, orbitalBtn);
         return card;
+    }
+
+    private Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital;
+
+    public void setOnExploreOrbital(Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital) {
+        this.onExploreOrbital = onExploreOrbital;
     }
 
     private HBox buildOutcomeRow(SurveyTargetOutcome o) {
