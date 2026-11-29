@@ -8,6 +8,7 @@ import org.astra.core.transit.TransitFitResult;
 import org.astra.core.transit.TransitModelParameters;
 
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Objects;
 import java.util.Random;
 
@@ -243,18 +244,52 @@ public final class BayesianTransitCharacterizer {
         return sorted[lo] * (1.0 - frac) + sorted[hi] * frac;
     }
 
+    /**
+     * Rank-normalized split R-hat (Vehtari et al., 2021): splits each chain in half,
+     * rank-normalizes all draws via inverse normal CDF (Blom plotting position),
+     * and computes split Gelman-Rubin R-hat.
+     */
     private static double computeRHat(double[][][] chains, int paramIdx) {
-        int m = chains.length;
-        int n = chains[0][paramIdx].length;
-        if (m < 2 || n < 4) return 1.0;
+        int mOrig = chains.length;
+        int nOrig = chains[0][paramIdx].length;
+        int half = nOrig / 2;
+        if (mOrig < 2 || half < 4) return 1.0;
+
+        int m = mOrig * 2;
+        int total = m * half;
+        double[] flat = new double[total];
+        Integer[] order = new Integer[total];
+        int idx = 0;
+        for (int c = 0; c < mOrig; c++) {
+            for (int k = 0; k < half; k++) {
+                flat[idx] = chains[c][paramIdx][k];
+                order[idx] = idx;
+                idx++;
+            }
+            for (int k = 0; k < half; k++) {
+                flat[idx] = chains[c][paramIdx][half + k];
+                order[idx] = idx;
+                idx++;
+            }
+        }
+        Arrays.sort(order, Comparator.comparingDouble(i -> flat[i]));
+        double[] z = new double[total];
+        for (int r = 0; r < total; r++) {
+            double p = (r + 1.0 - 0.375) / (total + 0.25);
+            z[order[r]] = inverseNormalCdf(p);
+        }
+
+        double[][] splitChains = new double[m][half];
+        for (int c = 0; c < m; c++) {
+            System.arraycopy(z, c * half, splitChains[c], 0, half);
+        }
 
         double[] chainMeans = new double[m];
-        double[] chainVars = new double[m];
         double grandMean = 0.0;
         for (int c = 0; c < m; c++) {
             double sum = 0.0;
-            for (double v : chains[c][paramIdx]) sum += v;
-            chainMeans[c] = sum / n;
+            for (double v : splitChains[c]) sum += v;
+            chainMeans[c] = sum / half;
             grandMean += chainMeans[c];
         }
         grandMean /= m;
@@ -263,20 +298,47 @@ public final class BayesianTransitCharacterizer {
         double b = 0.0;
         for (int c = 0; c < m; c++) {
             double s2 = 0.0;
-            for (double v : chains[c][paramIdx]) {
+            for (double v : splitChains[c]) {
                 double d = v - chainMeans[c];
                 s2 += d * d;
             }
-            chainVars[c] = s2 / (n - 1);
-            w += chainVars[c];
+            w += s2 / (half - 1);
             double dm = chainMeans[c] - grandMean;
             b += dm * dm;
         }
         w /= m;
-        b = (b / (m - 1)) * n;
+        b = (b / (m - 1)) * half;
         if (w <= 1e-18) return 1.0;
-        double varHat = ((n - 1.0) / n) * w + (1.0 / n) * b;
+        double varHat = ((half - 1.0) / half) * w + (1.0 / half) * b;
         return Math.sqrt(Math.max(1.0, varHat / w));
+    }
+
+    private static double inverseNormalCdf(double p) {
+        // Acklam's rational approximation for inverse standard normal CDF
+        double a1 = -3.969683028665376e+01, a2 = 2.209460984245205e+02, a3 = -2.759285104469687e+02,
+                a4 = 1.383577518672690e+02, a5 = -3.066479806614716e+01, a6 = 2.506628277459239e+00;
+        double b1 = -5.447609879822406e+01, b2 = 1.615858368580409e+02, b3 = -1.556989798598866e+02,
+                b4 = 6.680131188771972e+01, b5 = -1.328068155288572e+01;
+        double c1 = -7.784894002430293e-03, c2 = -3.223964580411365e-01, c3 = -2.400758277161838e+00,
+                c4 = -2.549732539343734e+00, c5 = 4.374664141464968e+00, c6 = 2.938163982698783e+00;
+        double d1 = 7.784695709041462e-03, d2 = 3.224671290700398e-01, d3 = 2.445134137142996e+00,
+                d4 = 3.754408661907416e+00;
+        double pLow = 0.02425;
+        double pHigh = 1.0 - pLow;
+        if (p < pLow) {
+            double q = Math.sqrt(-2.0 * Math.log(p));
+            return (((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6)
+                    / ((((d1 * q + d2) * q + d3) * q + d4) * q + 1.0);
+        }
+        if (p <= pHigh) {
+            double q = p - 0.5;
+            double r = q * q;
+            return (((((a1 * r + a2) * r + a3) * r + a4) * r + a5) * r + a6) * q
+                    / (((((b1 * r + b2) * r + b3) * r + b4) * r + b5) * r + 1.0);
+        }
+        double q = Math.sqrt(-2.0 * Math.log(1.0 - p));
+        return -(((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6)
+                / ((((d1 * q + d2) * q + d3) * q + d4) * q + 1.0);
     }
 
     private static double computeEss(double[] chain) {

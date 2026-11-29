@@ -57,7 +57,7 @@ set JAVA_HOME=C:\Program Files\Java\jdk-27.0.1.0.3
 cd /d C:\astra
 .\mvnw.cmd javafx:run -pl astra-desktop
 ```
-Optional workspace launch flags: `--sky-vision`, `--planet-explorer`, `--survey-intelligence`, `--research-archive`, `--offline-demo`.
+Optional workspace launch flags: `--sky-vision`, `--planet-explorer`, `--survey-intelligence`, `--research-archive`, `--precision-intelligence`, `--orbital`, `--orbital-system`, `--orbital-transit`, `--orbital-compare`, `--orbital-atlas`, `--offline-demo`.
 
 ### 5. PostgreSQL Persistence Configuration (Phase 5C)
 Set environment variables (`ASTRA_DB_URL`, `ASTRA_DB_USER`, `ASTRA_DB_PASSWORD`) or create `~/.astra/db.properties` (`astra.db.url`, `astra.db.user`, `astra.db.password`). ASTRA applies versioned migrations automatically on connection and remains usable in offline mode when PostgreSQL is unavailable.

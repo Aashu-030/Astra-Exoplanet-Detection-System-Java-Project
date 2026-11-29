@@ -71,6 +71,7 @@ public class SkyVisionView extends BorderPane {
         return currentResult;
     }
     private ExoplanetHostSystem selectedHost;
+    private Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital;
     private ExoplanetHostSystem hoveredHost;
 
     // Viewer transform state
@@ -1015,7 +1016,19 @@ public class SkyVisionView extends BorderPane {
 
         planetsBox.getChildren().clear();
         for (CatalogExoplanet pl : sys.planets()) {
-            planetsBox.getChildren().add(AstraComponents.planetCard(pl, sys.hostName()));
+            VBox card = AstraComponents.planetCard(pl, sys.hostName());
+            Button orbitalBtn = new Button("Explore " + pl.planetName() + " in ORBITAL (Artistic Transition)");
+            orbitalBtn.getStyleClass().add("btn-secondary");
+            orbitalBtn.setMaxWidth(Double.MAX_VALUE);
+            orbitalBtn.setOnAction(e -> {
+                if (onExploreOrbital != null) {
+                    onExploreOrbital.accept(org.astra.desktop.orbital.OrbitalPlanetModel.fromCatalogExoplanet(
+                            pl, sys.ticId(), sys.gaiaId(),
+                            sys.stellarRadiusSolar(), sys.stellarMassSolar(), sys.stellarTeffK(), Double.NaN));
+                }
+            });
+            card.getChildren().add(orbitalBtn);
+            planetsBox.getChildren().add(card);
         }
 
         searchMastBtn.setDisable(false);
@@ -1024,6 +1037,10 @@ public class SkyVisionView extends BorderPane {
         openInExplorerBtn.setDisable(true);
         mastStatusLabel.setText("Click 'Search NASA MAST Light Curves' to check Kepler/TESS time-series availability.");
         redrawCanvas();
+    }
+
+    public void setOnExploreOrbital(Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital) {
+        this.onExploreOrbital = onExploreOrbital;
     }
 
     private void searchMastForSelectedHost() {

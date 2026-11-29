@@ -19,6 +19,8 @@ import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.core.bls.BlsCandidate;
 import org.astra.core.bls.BlsConfig;
 import org.astra.core.preprocessing.PreprocessingConfig;
+import org.astra.desktop.orbital.OrbitalPlanetModel;
+import org.astra.desktop.orbital.OrbitalWorkspaceView;
 import org.astra.desktop.service.AstraPersistenceBridge;
 import org.astra.desktop.service.ScientificAnalysisService;
 import org.astra.desktop.state.AstraState;
@@ -65,6 +67,7 @@ public class AstraDesktopApp extends Application {
             "Survey Intelligence",
             "Research Archive",
             "Precision & Datasets",
+            "ASTRA ORBITAL",
             "Settings"
     );
 
@@ -91,6 +94,7 @@ public class AstraDesktopApp extends Application {
     private SurveyIntelligenceView surveyIntelligenceView;
     private ResearchArchiveView researchArchiveView;
     private PrecisionIntelligenceView precisionIntelligenceView;
+    private OrbitalWorkspaceView orbitalWorkspaceView;
     private SettingsView settingsView;
 
     @Override
@@ -140,8 +144,26 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="));
         boolean openPrecisionIntelligence = rawArgs.contains("--precision-intelligence")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-precision="));
-        selectWorkspace(openPrecisionIntelligence ? 11
-                : (openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0)))));
+        boolean openOrbital = rawArgs.contains("--orbital")
+                || rawArgs.contains("--orbital-system")
+                || rawArgs.contains("--orbital-transit")
+                || rawArgs.contains("--orbital-compare")
+                || rawArgs.contains("--orbital-atlas")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital"));
+        selectWorkspace(openOrbital ? 12
+                : (openPrecisionIntelligence ? 11
+                : (openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0))))));
+        if (openOrbital) {
+            if (rawArgs.contains("--orbital-system") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-system="))) {
+                orbitalWorkspaceView.selectSubTab(1);
+            } else if (rawArgs.contains("--orbital-transit") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-transit="))) {
+                orbitalWorkspaceView.selectSubTab(2);
+            } else if (rawArgs.contains("--orbital-compare") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-compare="))) {
+                orbitalWorkspaceView.selectSubTab(3);
+            } else if (rawArgs.contains("--orbital-atlas") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-atlas="))) {
+                orbitalWorkspaceView.selectSubTab(4);
+            }
+        }
         if (openSurveyIntelligence) {
             surveyIntelligenceView.triggerInitialDiscoveryAsync();
         }
@@ -190,12 +212,14 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="))
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-precision="));
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-precision="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital"));
         String screenshotDirArg = rawArgs.stream()
                 .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit=")
                         || a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer=")
                         || a.startsWith("--capture-survey=") || a.startsWith("--capture-archive=")
-                        || a.startsWith("--capture-precision="))
+                        || a.startsWith("--capture-precision=")
+                        || a.startsWith("--capture-orbital"))
                 .findFirst().orElse(null);
 
         if (verifyAndExit || screenshotDirArg != null) {
@@ -203,13 +227,15 @@ public class AstraDesktopApp extends Application {
                     || a.startsWith("--capture-planetexplorer=")
                     || a.startsWith("--capture-survey=")
                     || a.startsWith("--capture-archive=")
-                    || a.startsWith("--capture-precision="))) {
+                    || a.startsWith("--capture-precision=")
+                    || a.startsWith("--capture-orbital"))) {
                 String outFile = rawArgs.stream()
                         .filter(a -> a.startsWith("--capture-skyvision=")
                                 || a.startsWith("--capture-planetexplorer=")
                                 || a.startsWith("--capture-survey=")
                                 || a.startsWith("--capture-archive=")
-                                || a.startsWith("--capture-precision="))
+                                || a.startsWith("--capture-precision=")
+                                || a.startsWith("--capture-orbital"))
                         .findFirst().orElse("");
                 outFile = outFile.substring(outFile.indexOf('=') + 1);
                 final String finalOutFile = outFile;
@@ -316,13 +342,22 @@ public class AstraDesktopApp extends Application {
         precisionIntelligenceView = new PrecisionIntelligenceView(
                 org.astra.storage.DbConfig.fromEnvironment(),
                 new org.astra.storage.StorageQuotaManager());
+        orbitalWorkspaceView = new OrbitalWorkspaceView(state, () -> primaryStage);
+        planetExplorerView.setOnExploreOrbital(model -> {
+            orbitalWorkspaceView.explorePlanet(model);
+            selectWorkspace(12);
+        });
+        skyVisionView.setOnExploreOrbital(model -> {
+            orbitalWorkspaceView.explorePlanet(model);
+            selectWorkspace(12);
+        });
         settingsView = new SettingsView(state);
 
         views.addAll(List.of(
                 dashboardView, dataExplorerView, signalProcessingView, transitDetectionView,
                 planetCharacterizationView, modelingVettingView, resultsExportView,
                 skyVisionView, planetExplorerView, surveyIntelligenceView, researchArchiveView,
-                precisionIntelligenceView, settingsView
+                precisionIntelligenceView, orbitalWorkspaceView, settingsView
         ));
         contentHost.getChildren().addAll(views);
     }
@@ -377,11 +412,12 @@ public class AstraDesktopApp extends Application {
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_VETTING,
                 AstraComponents.ICON_EXPORT, AstraComponents.ICON_SKY_VISION,
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_DETECTION,
-                AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_DETECTION, AstraComponents.ICON_SETTINGS
+                AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_DETECTION,
+                AstraComponents.ICON_SKY_VISION, AstraComponents.ICON_SETTINGS
         };
 
         for (int i = 0; i < navLabels.size(); i++) {
-            if (i == 0 || i == 7 || i == 12) {
+            if (i == 0 || i == 7 || i == 13) {
                 String grp = (i == 0) ? "TELEMETRY & TRANSITS" : (i == 7 ? "IMAGING & CATALOG" : "SYSTEM");
                 Label grpLbl = new Label(grp);
                 grpLbl.getStyleClass().add("nav-group-label");

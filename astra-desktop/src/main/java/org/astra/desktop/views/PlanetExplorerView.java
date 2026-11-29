@@ -95,8 +95,10 @@ public class PlanetExplorerView extends BorderPane {
     private final ComboBox<MastObservationFinder.MastTimeSeriesObservation> mastObsBox = new ComboBox<>();
     private final Button downloadOpenBtn = new Button("Open Selected in Explorer →");
     private final Button analyzeSystemBtn = new Button("Analyze System (12-Stage Blind)");
+    private final Button exploreOrbitalBtn = new Button("Explore in ASTRA ORBITAL →");
     private final Button queueBatchBtn = new Button("+ Queue Host for Batch");
     private final Label mastDiscoveryLabel = new Label("");
+    private Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital;
 
     public PlanetExplorerView(
             Supplier<Stage> stageSupplier,
@@ -401,6 +403,15 @@ public class PlanetExplorerView extends BorderPane {
         analyzeSystemBtn.setDisable(true);
         analyzeSystemBtn.setOnAction(e -> runAnalyzeSystem());
 
+        exploreOrbitalBtn.getStyleClass().add("btn-primary");
+        exploreOrbitalBtn.setMaxWidth(Double.MAX_VALUE);
+        exploreOrbitalBtn.setDisable(true);
+        exploreOrbitalBtn.setOnAction(e -> {
+            if (selectedRecord != null && onExploreOrbital != null) {
+                onExploreOrbital.accept(org.astra.desktop.orbital.OrbitalPlanetModel.fromCatalogRecord(selectedRecord));
+            }
+        });
+
         queueBatchBtn.getStyleClass().add("btn-accent-violet");
         queueBatchBtn.setMaxWidth(Double.MAX_VALUE);
         queueBatchBtn.setDisable(true);
@@ -416,6 +427,7 @@ public class PlanetExplorerView extends BorderPane {
                 downloadOpenBtn,
                 new Separator(),
                 analyzeSystemBtn,
+                exploreOrbitalBtn,
                 queueBatchBtn,
                 mastDiscoveryLabel
         );
@@ -522,11 +534,16 @@ public class PlanetExplorerView extends BorderPane {
 
         discoverMastBtn.setDisable(false);
         analyzeSystemBtn.setDisable(false);
+        exploreOrbitalBtn.setDisable(false);
         queueBatchBtn.setDisable(false);
         mastObsBox.getItems().clear();
         mastObsBox.setDisable(true);
         downloadOpenBtn.setDisable(true);
         mastDiscoveryLabel.setText("Click 'Discover MAST Observations' or 'Analyze System' to query Kepler/K2/TESS light curves.");
+    }
+
+    public void setOnExploreOrbital(Consumer<org.astra.desktop.orbital.OrbitalPlanetModel> onExploreOrbital) {
+        this.onExploreOrbital = onExploreOrbital;
     }
 
     private void discoverMastObservations() {
