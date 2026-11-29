@@ -1,6 +1,20 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–4H & Phase 5A–6 Completed (Release Candidate)
+## Milestone Status: Phase 1–6B Completed
+
+### Phase 6B: Precision — Million-Star Dataset, Advanced Scientific Accuracy & Intelligent Analysis [COMPLETED]
+1. **1,000,000-Star PostgreSQL Index & Storage Quota Guard (`astra-storage`, `V2__million_star_index.sql`)**:
+   - Populated `stellar_sources` with **1,000,000 genuine deduplicated stellar sources** (`687,041` ESA Gaia DR3 bulk, `200,259` K2 `k2targets`, `100,000` Kepler `keplerstellar`, `7,835` TESS `toi`, `4,865` `pscomppars` hosts) in `347 MB` total DB size.
+   - Implemented `StorageQuotaManager` enforcing `20 GiB` soft / `25 GiB` hard additional limits, `>= 15 GiB` SSD free reserve, pre-download reservations, LRU cache eviction, pinned target protection, and temp cleanup.
+2. **Precision Scientific Engine & ML Vetting (`astra-core`, `astra-validation`)**:
+   - Implemented `AnalysisMode` (`RAPID_SCAN`, `PRECISION_ANALYSIS`, `DEEP_RESEARCH`), `TransitLeastSquaresAnalyzer` (limb-darkened template + finite-exposure supersampling + stellar-density duration bounds), `AdaptiveLightCurvePreprocessor` (asymmetric flare masking + transit-preserving continuum + red-noise $\beta$), and `BayesianTransitCharacterizer` (4-chain Metropolis-within-Gibbs MCMC with ridge-aligned $(b, a/R_*)$ proposals, $\hat{R}$, and ESS).
+   - Trained `kepler-dr25-rf-v1` (24-tree Random Forest) on `6,640` genuine Kepler DR25 KOIs with host-star grouped split (`PR-AUC=0.8889`, `Brier=0.1107` vs rule-based `PR-AUC=0.3173`, `Brier=0.4542`).
+   - Reconciled `SurveyConfig` thresholds (`DEFAULT_MIN_SDE=6.5`, `STRONG_CANDIDATE_SDE=7.0`, `MARGINAL_VERIFICATION_MIN_SDE=5.5`), fixed `TessCubeAperturePhotometry` URL (`v0.1`), and added `analysis_sessions.snapshot_json` for FITS-free chart restoration.
+3. **Precision & Dataset Intelligence Workspace & Security (`astra-desktop`, `pom.xml`)**:
+   - Added 13th workspace `PrecisionIntelligenceView` (`--precision-intelligence`) with live DB/SSD/ML/benchmark telemetry and 50-row paginated 1M-star search.
+   - Upgraded `logback` to `1.5.38` (**0 OSV.dev vulnerabilities**).
+
+---
 
 ### Phase 6: Release Engineering, Scientific Reporting, Security & Final Optimization [COMPLETED]
 1. **Scientific PDF Reporting (`astra-desktop`, Apache PDFBox 3.0.3)**:

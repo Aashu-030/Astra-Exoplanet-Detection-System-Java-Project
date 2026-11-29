@@ -12,7 +12,12 @@ public final class SurveyConfig {
 
     public static final double MAX_RADIUS_DEG = 1.5;
     public static final int MAX_TARGETS_CAP = 25;
+    /** Search retention cutoff for retaining candidates in survey results. */
     public static final double DEFAULT_MIN_SDE = 6.5;
+    /** High-confidence threshold required for automatic DETECTION_CANDIDATE classification. */
+    public static final double STRONG_CANDIDATE_SDE = 7.0;
+    /** Marginal SDE floor below STRONG_CANDIDATE_SDE routed to ADDITIONAL_VERIFICATION_REQUIRED. */
+    public static final double MARGINAL_VERIFICATION_MIN_SDE = 5.5;
 
     private final String surveyId;
     private final String regionName;

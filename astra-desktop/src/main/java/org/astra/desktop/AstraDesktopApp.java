@@ -23,6 +23,7 @@ import org.astra.desktop.service.AstraPersistenceBridge;
 import org.astra.desktop.service.ScientificAnalysisService;
 import org.astra.desktop.state.AstraState;
 import org.astra.desktop.ui.AstraComponents;
+import org.astra.desktop.ui.PrecisionIntelligenceView;
 import org.astra.desktop.views.*;
 import org.astra.storage.PersistenceModels;
 
@@ -63,6 +64,7 @@ public class AstraDesktopApp extends Application {
             "Planet Explorer",
             "Survey Intelligence",
             "Research Archive",
+            "Precision & Datasets",
             "Settings"
     );
 
@@ -88,6 +90,7 @@ public class AstraDesktopApp extends Application {
     private PlanetExplorerView planetExplorerView;
     private SurveyIntelligenceView surveyIntelligenceView;
     private ResearchArchiveView researchArchiveView;
+    private PrecisionIntelligenceView precisionIntelligenceView;
     private SettingsView settingsView;
 
     @Override
@@ -135,7 +138,10 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="));
         boolean openResearchArchive = rawArgs.contains("--research-archive")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="));
-        selectWorkspace(openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0))));
+        boolean openPrecisionIntelligence = rawArgs.contains("--precision-intelligence")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-precision="));
+        selectWorkspace(openPrecisionIntelligence ? 11
+                : (openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0)))));
         if (openSurveyIntelligence) {
             surveyIntelligenceView.triggerInitialDiscoveryAsync();
         }
@@ -183,23 +189,27 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-planetexplorer="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="))
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="));
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-precision="));
         String screenshotDirArg = rawArgs.stream()
                 .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit=")
                         || a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer=")
-                        || a.startsWith("--capture-survey=") || a.startsWith("--capture-archive="))
+                        || a.startsWith("--capture-survey=") || a.startsWith("--capture-archive=")
+                        || a.startsWith("--capture-precision="))
                 .findFirst().orElse(null);
 
         if (verifyAndExit || screenshotDirArg != null) {
             if (rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision=")
                     || a.startsWith("--capture-planetexplorer=")
                     || a.startsWith("--capture-survey=")
-                    || a.startsWith("--capture-archive="))) {
+                    || a.startsWith("--capture-archive=")
+                    || a.startsWith("--capture-precision="))) {
                 String outFile = rawArgs.stream()
                         .filter(a -> a.startsWith("--capture-skyvision=")
                                 || a.startsWith("--capture-planetexplorer=")
                                 || a.startsWith("--capture-survey=")
-                                || a.startsWith("--capture-archive="))
+                                || a.startsWith("--capture-archive=")
+                                || a.startsWith("--capture-precision="))
                         .findFirst().orElse("");
                 outFile = outFile.substring(outFile.indexOf('=') + 1);
                 final String finalOutFile = outFile;
@@ -303,12 +313,16 @@ public class AstraDesktopApp extends Application {
                 this::reopenSavedSkyField,
                 this::reopenSavedSurvey
         );
+        precisionIntelligenceView = new PrecisionIntelligenceView(
+                org.astra.storage.DbConfig.fromEnvironment(),
+                new org.astra.storage.StorageQuotaManager());
         settingsView = new SettingsView(state);
 
         views.addAll(List.of(
                 dashboardView, dataExplorerView, signalProcessingView, transitDetectionView,
                 planetCharacterizationView, modelingVettingView, resultsExportView,
-                skyVisionView, planetExplorerView, surveyIntelligenceView, researchArchiveView, settingsView
+                skyVisionView, planetExplorerView, surveyIntelligenceView, researchArchiveView,
+                precisionIntelligenceView, settingsView
         ));
         contentHost.getChildren().addAll(views);
     }
@@ -363,11 +377,11 @@ public class AstraDesktopApp extends Application {
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_VETTING,
                 AstraComponents.ICON_EXPORT, AstraComponents.ICON_SKY_VISION,
                 AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_DETECTION,
-                AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_SETTINGS
+                AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_DETECTION, AstraComponents.ICON_SETTINGS
         };
 
         for (int i = 0; i < navLabels.size(); i++) {
-            if (i == 0 || i == 7 || i == 11) {
+            if (i == 0 || i == 7 || i == 12) {
                 String grp = (i == 0) ? "TELEMETRY & TRANSITS" : (i == 7 ? "IMAGING & CATALOG" : "SYSTEM");
                 Label grpLbl = new Label(grp);
                 grpLbl.getStyleClass().add("nav-group-label");

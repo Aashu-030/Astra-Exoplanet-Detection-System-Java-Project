@@ -69,7 +69,7 @@ public final class TessCubeAperturePhotometry {
         Files.createDirectories(destDir);
 
         StringBuilder url = new StringBuilder(String.format(Locale.US,
-                "https://mast.stsci.edu/tesscut/api/v0/astrocut?ra=%.6f&dec=%.6f&y=%d&x=%d",
+                "https://mast.stsci.edu/tesscut/api/v0.1/astrocut?ra=%.6f&dec=%.6f&y=%d&x=%d",
                 raDeg, decDeg, clampedSize, clampedSize));
         if (sector != null && sector > 0) {
             url.append("&sector=").append(sector);

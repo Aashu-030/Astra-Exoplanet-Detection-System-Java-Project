@@ -18,7 +18,7 @@ Full resolved dependency inventory is archived in [sbom_deps.txt](sbom_deps.txt)
 | `org.openjfx:javafx-*` | `21.0.2` | GPL-2.0-with-classpath | **0 vulnerabilities** | Desktop UI toolkit. |
 | `org.slf4j:slf4j-api` | `2.0.12` | MIT | **0 vulnerabilities** | Logging facade. |
 | `commons-logging:commons-logging` | `1.3.3` | Apache-2.0 | **0 vulnerabilities** | Transitive from PDFBox. |
-| `ch.qos.logback:logback-classic` / `logback-core` | `1.5.3` -> **`1.5.25`** | EPL-1.0 / LGPL-2.1 | **Upgraded** (`1.5.3` had 6 advisories; `1.5.25` resolves 4, leaving `GHSA-jhq6-gfmj-v8fx`, `GHSA-p47f-322f-whfh`) | Remaining 2 advisories affect untrusted `SocketReceiver` / `Janino` XML config features **not used** by ASTRA. |
+| `ch.qos.logback:logback-classic` / `logback-core` | **`1.5.38`** | EPL-1.0 / LGPL-2.1 | **0 vulnerabilities** | Upgraded from `1.5.25` to `1.5.38` in Phase 6B, eliminating `GHSA-jhq6-gfmj-v8fx` and `GHSA-p47f-322f-whfh`. |
 
 **Scanner Limitations**: OSV.dev checks Maven coordinates against published GHSA/CVE records; native OS libraries (e.g. Windows GPU/JavaFX graphics drivers) are outside Maven SBOM scope.
 

@@ -105,7 +105,7 @@ public final class SurveyTargetOutcome {
                 if (cands != null && !cands.isEmpty()) {
                     SurveyCandidateResult top = cands.get(0);
                     yield switch (top.getVettingCategory()) {
-                        case TRANSIT_LIKE -> top.getSde() >= 7.0
+                        case TRANSIT_LIKE -> top.getSde() >= SurveyConfig.STRONG_CANDIDATE_SDE
                                 ? AnalysisOutcomeCategory.DETECTION_CANDIDATE
                                 : AnalysisOutcomeCategory.ADDITIONAL_VERIFICATION_REQUIRED;
                         case NEEDS_VERIFICATION -> AnalysisOutcomeCategory.ADDITIONAL_VERIFICATION_REQUIRED;

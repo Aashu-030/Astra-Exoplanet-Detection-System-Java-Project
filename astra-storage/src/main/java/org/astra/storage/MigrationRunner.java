@@ -27,7 +27,8 @@ public final class MigrationRunner {
     public record MigrationDef(int version, String description, String resourcePath) {}
 
     private static final List<MigrationDef> MIGRATIONS = List.of(
-            new MigrationDef(1, "Initial normalized ASTRA scientific schema", "/db/migration/V1__initial_schema.sql")
+            new MigrationDef(1, "Initial normalized ASTRA scientific schema", "/db/migration/V1__initial_schema.sql"),
+            new MigrationDef(2, "Phase 6B million-star index, remote observations, benchmarks, ML vetting, chart snapshots", "/db/migration/V2__million_star_index.sql")
     );
 
     private MigrationRunner() {}
