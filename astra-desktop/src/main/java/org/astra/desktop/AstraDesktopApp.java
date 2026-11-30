@@ -302,20 +302,14 @@ public class AstraDesktopApp extends Application {
             });
         }
 
-        // Auto-load authentic Kepler-10 (KIC 11904151 Q2) observation if present
-        Path kepler10Q2 = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits");
-        if (Files.exists(kepler10Q2)) {
-            loadFits(kepler10Q2, true);
+        // Lazy startup (Phase 7): load Kepler-10 benchmark automatically ONLY when opening transit/demo workflows
+        if (openTransitDetection || openAnalysisDashboard || rawArgs.contains("--offline-demo") || rawArgs.contains("--verify-and-exit")) {
+            Path kepler10Q2 = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011904151-2009259160929_llc.fits");
+            if (Files.exists(kepler10Q2)) {
+                loadFits(kepler10Q2, true);
+            }
         }
-
-        // Pre-load verified Kepler-90 wide DSS2 field (newly tested Phase 4H field) in Sky Vision
-        Path skyVisionSample = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler90_field_dss2_red.fits");
-        if (!Files.exists(skyVisionSample)) {
-            skyVisionSample = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler11_field_dss2_red.fits");
-        }
-        if (Files.exists(skyVisionSample)) {
-            skyVisionView.loadAndAnalyzePath(skyVisionSample);
-        }
+        // Sky Vision sample loads lazily inside SkyVisionView.onActivate() when opened
 
         if (rawArgs.contains("--offline-demo")) {
             activateOfflineDemoMode();
@@ -908,11 +902,15 @@ public class AstraDesktopApp extends Application {
                 var cfg = org.astra.storage.DbConfig.fromEnvironment();
                 if (cfg.isConfigured()) {
                     try (var conn = cfg.openConnection()) {
-                        try (var ps = conn.prepareStatement("SELECT COUNT(*) FROM stellar_sources");
-                             var rs = ps.executeQuery()) {
-                            if (rs.next()) {
-                                stars = rs.getLong(1);
-                                dbOk = true;
+                        conn.setReadOnly(true);
+                        try (var ps = conn.prepareStatement(
+                                "SELECT CASE WHEN reltuples > 0 THEN reltuples::bigint ELSE (SELECT COUNT(*) FROM stellar_sources) END FROM pg_class WHERE relname = 'stellar_sources'")) {
+                            ps.setQueryTimeout(4);
+                            try (var rs = ps.executeQuery()) {
+                                if (rs.next()) {
+                                    stars = rs.getLong(1);
+                                    dbOk = true;
+                                }
                             }
                         }
                         try (var ps = conn.prepareStatement("SELECT COUNT(*) FROM analysis_sessions");

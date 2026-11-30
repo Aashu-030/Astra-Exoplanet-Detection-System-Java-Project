@@ -106,8 +106,10 @@ public class NexusHomeView extends ScrollPane {
             dbStatusBadge.setText("PostgreSQL 16 Connected");
             dbStatusBadge.getStyleClass().setAll("badge-success");
             starsMetricVal.setText(String.format(Locale.US, "%,d", stellarSources));
-            double pct = (stellarSources / 50_000_000.0) * 100.0;
-            starsMetricSub.setText(String.format(Locale.US, "HORIZON 50M Target: %.2f%% committed", pct));
+            String ingState = org.astra.storage.HorizonStandaloneIngestor.resolveEffectiveState(
+                    org.astra.storage.HorizonStandaloneIngestor.loadStatus());
+            String shortState = ingState.contains("(") ? ingState.substring(0, ingState.indexOf('(')).trim() : ingState;
+            starsMetricSub.setText("Expandable Catalog (Ceiling: 50M) • " + shortState);
         } else {
             dbStatusBadge.setText("PostgreSQL Offline (Local Cache Active)");
             dbStatusBadge.getStyleClass().setAll("badge-warning");

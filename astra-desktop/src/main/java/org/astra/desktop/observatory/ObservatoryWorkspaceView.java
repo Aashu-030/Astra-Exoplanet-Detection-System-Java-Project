@@ -21,13 +21,15 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Consumer;
 
+import org.astra.desktop.runtime.WorkspaceLifecycle;
+
 /**
- * ASTRA OBSERVATORY Workspace (Phase 6E): Universal Astronomical Archive Explorer
+ * ASTRA OBSERVATORY Workspace: Universal Astronomical Archive Explorer
  * supporting Kepler/K2, TESS, Gaia, JWST (NIRCam, NIRSpec, NIRISS, MIRI),
  * Hubble (WFC3, STIS, COS, ACS), and DSS2, plus Scientific FITS Image Viewer,
  * Multi-Wavelength Comparison, and Direct Exoplanet Imaging.
  */
-public class ObservatoryWorkspaceView extends BorderPane {
+public class ObservatoryWorkspaceView extends BorderPane implements WorkspaceLifecycle {
 
     private final ObservatoryArchiveService archiveService = new ObservatoryArchiveService();
     private final ScientificFitsImageViewer fitsViewer = new ScientificFitsImageViewer();
@@ -61,11 +63,21 @@ public class ObservatoryWorkspaceView extends BorderPane {
     private Consumer<OrbitalPlanetModel> onCompareInOrbital;
     private Consumer<String> onOpenInSpectra;
 
+    private boolean initialized = false;
+
     public ObservatoryWorkspaceView() {
         setPadding(new Insets(12));
         buildTopArea();
         buildTabs();
-        loadDefaultBundledSample();
+        // Lazy initialization: defer FITS decode until workspace is first activated (Phase 7)
+    }
+
+    @Override
+    public void onActivate() {
+        if (!initialized) {
+            initialized = true;
+            loadDefaultBundledSample();
+        }
     }
 
     public void setOfflineMode(boolean offline) {

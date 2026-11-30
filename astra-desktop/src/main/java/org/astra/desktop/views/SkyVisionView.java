@@ -47,7 +47,8 @@ import java.util.function.Supplier;
  * collision avoidance, hover tooltips), and right hierarchical host-star + PlanetCard inspector
  * with NASA MAST light-curve handoff.
  */
-public class SkyVisionView extends BorderPane {
+public class SkyVisionView extends BorderPane implements org.astra.desktop.runtime.WorkspaceLifecycle {
+    private boolean initializedSample = false;
 
     private final AstraState state;
     private final SkyVisionService skyVisionService = new SkyVisionService();
@@ -227,7 +228,41 @@ public class SkyVisionView extends BorderPane {
             redrawCanvas();
         }));
         pulseTimeline.setCycleCount(Animation.INDEFINITE);
-        pulseTimeline.play();
+        // Lifecycle-managed: pulseTimeline plays ONLY while Sky Vision is active (Phase 7)
+    }
+
+    @Override
+    public void onActivate() {
+        if (!state.isReducedMotion() && pulseTimeline != null) {
+            pulseTimeline.play();
+        }
+        if (!initializedSample) {
+            initializedSample = true;
+            Path sample = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler90_field_dss2_red.fits");
+            if (!java.nio.file.Files.exists(sample)) {
+                sample = Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\skyvision\\kepler11_field_dss2_red.fits");
+            }
+            if (java.nio.file.Files.exists(sample)) {
+                loadAndAnalyzePath(sample);
+            }
+        }
+    }
+
+    @Override
+    public void onDeactivate() {
+        if (pulseTimeline != null) pulseTimeline.stop();
+    }
+
+    @Override
+    public void onPause() {
+        if (pulseTimeline != null) pulseTimeline.stop();
+    }
+
+    @Override
+    public void onResume() {
+        if (isVisible() && !state.isReducedMotion() && pulseTimeline != null) {
+            pulseTimeline.play();
+        }
     }
 
     private ScrollPane buildLeftPanel() {

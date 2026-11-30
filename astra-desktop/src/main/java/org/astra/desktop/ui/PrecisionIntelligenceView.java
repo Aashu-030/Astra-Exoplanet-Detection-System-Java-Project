@@ -15,6 +15,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import org.astra.desktop.runtime.WorkspaceLifecycle;
 import org.astra.storage.DbConfig;
 import org.astra.storage.PrecisionRepository;
 import org.astra.storage.StorageQuotaManager;
@@ -25,11 +26,10 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Phase 6B Precision & Dataset Intelligence Workspace (13th ASTRA NEXUS workspace).
- * Displays live 1,000,000-star PostgreSQL index KPIs, StorageQuotaManager SSD/cache gauges,
- * ML Candidate Vetting metrics, Baseline vs. Precision benchmark runs, and paginated stellar search.
+ * ASTRA HORIZON — Expandable Astronomical Catalog &amp; Dataset Intelligence Workspace.
+ * Lazily queries PostgreSQL on activation to keep application startup fast and responsive.
  */
-public final class PrecisionIntelligenceView extends ScrollPane {
+public final class PrecisionIntelligenceView extends ScrollPane implements WorkspaceLifecycle {
 
     private static final int PAGE_SIZE = 50;
 
@@ -73,9 +73,9 @@ public final class PrecisionIntelligenceView extends ScrollPane {
         root.setPadding(new Insets(20));
         root.setStyle("-fx-background-color: #05070D;");
 
-        Label title = new Label("ASTRA HORIZON — LARGE-SCALE CATALOG & STORAGE INTELLIGENCE");
+        Label title = new Label("ASTRA HORIZON — EXPANDABLE ASTRONOMICAL CATALOG");
         title.setStyle("-fx-font-family: 'Space Grotesk', sans-serif; -fx-font-size: 19px; -fx-font-weight: bold; -fx-text-fill: #F5F7FA;");
-        Label subtitle = new Label("Deduplicated PostgreSQL Stellar Index  •  Centralized 25 GiB / 9 GiB Quota Policy  •  ML Advisory & Benchmark Telemetry");
+        Label subtitle = new Label("Currently Indexed Stellar Sources  •  Configured Expansion Ceiling: 50,000,000  •  25 GiB Storage Guard");
         subtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: #8E9BAE;");
 
         HBox headerRow = new HBox(12);
@@ -156,8 +156,17 @@ public final class PrecisionIntelligenceView extends ScrollPane {
         statusLabel.setStyle("-fx-text-fill: #64FFDA; -fx-font-size: 11px;");
         root.getChildren().addAll(headerRow, kpiRow, midRow, benchBox, starBox, statusLabel);
         setContent(root);
+        // Lazy initialization: query PostgreSQL only when HORIZON workspace is activated (Phase 7)
+    }
 
-        refreshAll();
+    private boolean initialized = false;
+
+    @Override
+    public void onActivate() {
+        if (!initialized) {
+            initialized = true;
+            refreshAll();
+        }
     }
 
     public void refreshAll() {
@@ -221,9 +230,11 @@ public final class PrecisionIntelligenceView extends ScrollPane {
                     }
                     double pct50m = Math.min(1.0, ov.totalStellarSources() / 50_000_000.0);
                     horizonProgressBar.setProgress(pct50m);
+                    String effIngest = org.astra.storage.HorizonStandaloneIngestor.resolveEffectiveState(
+                            org.astra.storage.HorizonStandaloneIngestor.loadStatus());
                     ingestionProgressLbl.setText(String.format(Locale.US,
-                            "HORIZON 50M Milestone: %,d / 50,000,000 committed (%.2f%%)",
-                            ov.totalStellarSources(), pct50m * 100.0));
+                            "Currently Indexed: %,d  |  Expansion Ceiling: 50,000,000 (%.2f%%)  |  Ingestion: %s",
+                            ov.totalStellarSources(), pct50m * 100.0, effIngest));
 
                     storageBar.setProgress(Math.min(1.0, (double) snap.additionalUsedBytes() / snap.hardLimitBytes()));
                     dbBudgetBar.setProgress(Math.min(1.0, (double) ov.dbSizeBytes() / StorageQuotaManager.DEFAULT_DB_BUDGET_BYTES));

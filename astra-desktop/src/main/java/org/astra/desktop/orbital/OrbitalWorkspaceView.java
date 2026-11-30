@@ -82,16 +82,18 @@ public class OrbitalWorkspaceView extends BorderPane implements WorkspaceLifecyc
     private Stage presentationStage;
     private Timeline presentationTimeline;
 
+    private boolean catalogInitialized = false;
+
     public OrbitalWorkspaceView(AstraState state, Supplier<Stage> stageSupplier) {
         this.astraState = state;
         this.stageSupplier = stageSupplier;
         this.transitView = new InteractiveTransitSimulatorView(state);
 
-        setStyle("-fx-background-color: #050814;");
+        setStyle("-fx-background-color: #05070D;");
         buildTopToolbar();
         buildTabs();
         wireCallbacks();
-        loadPreferencesAndCatalog();
+        // Lazy initialization: defer catalog & initial 3D texture synthesis until ORBITAL is activated (Phase 7)
     }
 
     private void buildTopToolbar() {
@@ -585,6 +587,10 @@ public class OrbitalWorkspaceView extends BorderPane implements WorkspaceLifecyc
 
     @Override
     public void onActivate() {
+        if (!catalogInitialized) {
+            catalogInitialized = true;
+            loadPreferencesAndCatalog();
+        }
         syncActiveSubTabTimers(true);
     }
 
