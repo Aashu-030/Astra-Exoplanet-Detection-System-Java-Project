@@ -30,8 +30,8 @@ import java.util.concurrent.CompletableFuture;
  */
 public class OrbitalPlanetView3D extends StackPane {
 
-    private static final double MIN_ZOOM_Z = -210.0;
-    private static final double MAX_ZOOM_Z = -1100.0;
+    private static final double MIN_ZOOM_Z = -190.0;
+    private static final double MAX_ZOOM_Z = -1400.0;
     private static final double DEFAULT_ZOOM_Z = -420.0;
 
     private final Group worldRoot = new Group();
@@ -50,6 +50,11 @@ public class OrbitalPlanetView3D extends StackPane {
     private final AmbientLight ambientLight = new AmbientLight(Color.rgb(34, 42, 62));
 
     private SubScene subScene;
+    private ResponsiveSubSceneHost subSceneHost;
+    private final StackPane viewportStack = new StackPane();
+    private final BorderPane layoutRoot = new BorderPane();
+    private boolean userAdjustedZoom = false;
+    private boolean currentHasRings = false;
     private final VBox loadingOverlay = new VBox(8);
     private final Label titleLabel = new Label("No Planet Selected");
     private final Label subtitleLabel = new Label("");
@@ -90,15 +95,22 @@ public class OrbitalPlanetView3D extends StackPane {
     };
 
     public OrbitalPlanetView3D(boolean showControls) {
-        setStyle("-fx-background-color: #050814; -fx-background-radius: 10; -fx-border-color: rgba(88,180,255,0.22); -fx-border-radius: 10;");
-        setMinHeight(280);
+        setStyle("-fx-background-color: #05070D; -fx-background-radius: 10; -fx-border-color: #2C3443; -fx-border-radius: 10;");
+        setMinSize(0, 0);
+        setPrefSize(Region.USE_COMPUTED_SIZE, Region.USE_COMPUTED_SIZE);
+        setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+
+        viewportStack.setMinSize(0, 0);
+        layoutRoot.setMinSize(0, 0);
+        layoutRoot.setCenter(viewportStack);
+        getChildren().add(layoutRoot);
 
         if (Platform.isSupported(ConditionalFeature.SCENE3D)) {
             build3DScene();
         } else {
             Label fallback = new Label("3D hardware/Scene3D unavailable in headless mode.\nShowing scientific artistic metadata view.");
             fallback.setStyle("-fx-text-fill: #94a3b8; -fx-font-size: 13px; -fx-alignment: center;");
-            getChildren().add(fallback);
+            viewportStack.getChildren().add(fallback);
         }
 
         buildOverlays(showControls);
@@ -118,11 +130,16 @@ public class OrbitalPlanetView3D extends StackPane {
         buildStarfield();
         worldRoot.getChildren().addAll(starBackdrop, planetAssembly, starLight, ambientLight);
 
-        subScene = new SubScene(worldRoot, 800, 560, true, SceneAntialiasing.BALANCED);
-        subScene.setFill(Color.rgb(5, 8, 20));
+        subScene = new SubScene(worldRoot, 640, 440, true, SceneAntialiasing.BALANCED);
+        subScene.setFill(Color.web("#05070D"));
         subScene.setCamera(camera);
-        subScene.widthProperty().bind(widthProperty());
-        subScene.heightProperty().bind(heightProperty());
+
+        subSceneHost = new ResponsiveSubSceneHost(subScene);
+        subSceneHost.setOnResizeCallback(() -> {
+            if (!userAdjustedZoom) {
+                fitToView();
+            }
+        });
 
         subScene.setOnMousePressed(e -> {
             lastMouseX = e.getSceneX();
@@ -142,11 +159,13 @@ public class OrbitalPlanetView3D extends StackPane {
             }
         });
         subScene.setOnScroll(e -> {
+            userAdjustedZoom = true;
             double delta = e.getDeltaY() * 0.85;
             camZoom.setZ(clamp(camZoom.getZ() + delta, MAX_ZOOM_Z, MIN_ZOOM_Z));
+            e.consume();
         });
 
-        getChildren().add(subScene);
+        viewportStack.getChildren().add(subSceneHost);
     }
 
     private void buildStarfield() {
@@ -191,7 +210,7 @@ public class OrbitalPlanetView3D extends StackPane {
         loadingOverlay.setVisible(false);
         loadingOverlay.setMouseTransparent(true);
 
-        getChildren().addAll(topLeft, disclaimerLabel, loadingOverlay);
+        viewportStack.getChildren().addAll(topLeft, disclaimerLabel, loadingOverlay);
 
         if (showControls) {
             autoRotateBtn.setSelected(true);
@@ -214,6 +233,27 @@ public class OrbitalPlanetView3D extends StackPane {
                 }
             });
 
+            Button zoomInBtn = new Button("+");
+            zoomInBtn.getStyleClass().add("btn-secondary");
+            zoomInBtn.setTooltip(new Tooltip("Zoom In"));
+            zoomInBtn.setOnAction(e -> {
+                userAdjustedZoom = true;
+                camZoom.setZ(clamp(camZoom.getZ() + 65.0, MAX_ZOOM_Z, MIN_ZOOM_Z));
+            });
+
+            Button zoomOutBtn = new Button("-");
+            zoomOutBtn.getStyleClass().add("btn-secondary");
+            zoomOutBtn.setTooltip(new Tooltip("Zoom Out"));
+            zoomOutBtn.setOnAction(e -> {
+                userAdjustedZoom = true;
+                camZoom.setZ(clamp(camZoom.getZ() - 65.0, MAX_ZOOM_Z, MIN_ZOOM_Z));
+            });
+
+            Button fitBtn = new Button("Fit");
+            fitBtn.getStyleClass().add("btn-secondary");
+            fitBtn.setTooltip(new Tooltip("Fit planet to viewport"));
+            fitBtn.setOnAction(e -> fitToView());
+
             resetCamBtn.getStyleClass().add("btn-secondary");
             resetCamBtn.setOnAction(e -> resetCamera());
 
@@ -224,16 +264,12 @@ public class OrbitalPlanetView3D extends StackPane {
                 }
             });
 
-            HBox bar = new HBox(8, autoRotateBtn, new Label("Speed:"), speedSlider,
-                    new Label("Quality:"), qualityBox, resetCamBtn, fullscreenBtn);
-            bar.setAlignment(Pos.CENTER_LEFT);
-            bar.setPadding(new Insets(8, 12, 8, 12));
-            bar.setStyle("-fx-background-color: rgba(10,16,34,0.84); -fx-background-radius: 8;");
-            bar.setMaxHeight(Region.USE_PREF_SIZE);
-            bar.setMaxWidth(Region.USE_PREF_SIZE);
-            StackPane.setAlignment(bar, Pos.BOTTOM_CENTER);
-            StackPane.setMargin(bar, new Insets(0, 0, 12, 0));
-            getChildren().add(bar);
+            FlowPane bar = new FlowPane(6, 6, zoomInBtn, zoomOutBtn, fitBtn, autoRotateBtn,
+                    new Label("Speed:"), speedSlider, new Label("Quality:"), qualityBox, resetCamBtn, fullscreenBtn);
+            bar.setAlignment(Pos.CENTER);
+            bar.setPadding(new Insets(6, 10, 6, 10));
+            bar.setStyle("-fx-background-color: #090B12; -fx-border-color: #2C3443; -fx-border-width: 1 0 0 0;");
+            layoutRoot.setBottom(bar);
         }
     }
 
@@ -268,11 +304,24 @@ public class OrbitalPlanetView3D extends StackPane {
     }
 
     public void resetCamera() {
+        userAdjustedZoom = false;
         camRotX.setAngle(-12);
         camRotY.setAngle(25);
         camPan.setX(0);
         camPan.setY(0);
-        camZoom.setZ(DEFAULT_ZOOM_Z);
+        fitToView();
+    }
+
+    public void fitToView() {
+        userAdjustedZoom = false;
+        camPan.setX(0);
+        camPan.setY(0);
+        if (subSceneHost != null) {
+            double bound = currentHasRings ? 184.0 : 98.0;
+            camZoom.setZ(clamp(subSceneHost.computeFitZ(bound, camera.getFieldOfView(), 1.32), MAX_ZOOM_Z, MIN_ZOOM_Z));
+        } else {
+            camZoom.setZ(DEFAULT_ZOOM_Z);
+        }
     }
 
     public void setPlanet(OrbitalPlanetModel model) {
@@ -338,6 +387,7 @@ public class OrbitalPlanetView3D extends StackPane {
         outerGlow.setMaterial(glowMat);
         planetAssembly.getChildren().add(outerGlow);
 
+        currentHasRings = textures.hasRings();
         if (textures.hasRings()) {
             ringMesh = buildRingMesh(115.0f, 178.0f, 64);
             PhongMaterial ringMat = new PhongMaterial(Color.rgb(210, 192, 165, 0.65));
@@ -347,6 +397,9 @@ public class OrbitalPlanetView3D extends StackPane {
             planetAssembly.getChildren().add(ringMesh);
         }
 
+        if (!userAdjustedZoom) {
+            fitToView();
+        }
         loadingOverlay.setVisible(false);
     }
 

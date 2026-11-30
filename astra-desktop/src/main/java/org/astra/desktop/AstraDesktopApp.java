@@ -19,6 +19,7 @@ import org.astra.astronomy.model.AstronomicalDataSet;
 import org.astra.core.bls.BlsCandidate;
 import org.astra.core.bls.BlsConfig;
 import org.astra.core.preprocessing.PreprocessingConfig;
+import org.astra.desktop.brand.ElysianBrand;
 import org.astra.desktop.observatory.ObservatoryWorkspaceView;
 import org.astra.desktop.orbital.OrbitalPlanetModel;
 import org.astra.desktop.orbital.OrbitalWorkspaceView;
@@ -110,7 +111,7 @@ public class AstraDesktopApp extends Application {
         this.primaryStage = stage;
         stage.setTitle(TITLE);
         stage.setMinWidth(1024);
-        stage.setMinHeight(680);
+        stage.setMinHeight(600);
 
         loadNexusFonts();
         initViews();
@@ -136,10 +137,11 @@ public class AstraDesktopApp extends Application {
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
         }
-        boolean quietLaunch = rawArgs.contains("--verify-and-exit")
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-"));
+        boolean quietLaunch = (rawArgs.contains("--verify-and-exit")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-")))
+                && rawArgs.stream().noneMatch(a -> a.startsWith("--capture-startup="));
         if (!quietLaunch && !state.isReducedMotion()) {
-            showCinematicStartupOverlay(root);
+            showCinematicStartupOverlay(shellRoot, rawArgs.stream().anyMatch(a -> a.startsWith("--capture-startup=")));
         }
         stage.setScene(scene);
         stage.setWidth(sceneW);
@@ -169,9 +171,13 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-observatory="));
         boolean openSpectra = rawArgs.contains("--spectra")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-spectra="));
+        boolean openTransitDetection = rawArgs.contains("--transit-detection")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-transit-detection="));
+        boolean openBrandFamily = rawArgs.stream().anyMatch(a -> a.startsWith("--capture-brand-family="));
         selectWorkspace(openSpectra ? 14 : (openObservatory ? 13 : (openOrbital ? 12
                 : (openPrecisionIntelligence ? 11
-                : (openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7 : 0))))))));
+                : (openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7
+                : (openTransitDetection ? 3 : 0)))))))));
         if (openOrbital) {
             if (rawArgs.contains("--orbital-system") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-system="))) {
                 orbitalWorkspaceView.selectSubTab(1);
@@ -227,6 +233,12 @@ public class AstraDesktopApp extends Application {
         if (rawArgs.contains("--offline-demo")) {
             activateOfflineDemoMode();
         }
+        if (openTransitDetection) {
+            runFullPipelineOnCurrentTarget();
+        }
+        if (openBrandFamily) {
+            shellRoot.getChildren().add(buildBrandFamilyShowcaseOverlay());
+        }
         boolean verifyAndExit = rawArgs.contains("--verify-and-exit")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-and-exit="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-skyvision="))
@@ -234,19 +246,25 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-survey="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-precision="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-transit-detection="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-brand-family="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital"))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-observatory="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-spectra="))
-                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-dashboard="));
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-dashboard="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-startup="));
         String screenshotDirArg = rawArgs.stream()
                 .filter(a -> a.startsWith("--capture-screenshots=") || a.startsWith("--capture-and-exit=")
                         || a.startsWith("--capture-skyvision=") || a.startsWith("--capture-planetexplorer=")
                         || a.startsWith("--capture-survey=") || a.startsWith("--capture-archive=")
                         || a.startsWith("--capture-precision=")
+                        || a.startsWith("--capture-transit-detection=")
+                        || a.startsWith("--capture-brand-family=")
                         || a.startsWith("--capture-orbital")
                         || a.startsWith("--capture-observatory=")
                         || a.startsWith("--capture-spectra=")
-                        || a.startsWith("--capture-dashboard="))
+                        || a.startsWith("--capture-dashboard=")
+                        || a.startsWith("--capture-startup="))
                 .findFirst().orElse(null);
 
         if (verifyAndExit || screenshotDirArg != null) {
@@ -255,20 +273,26 @@ public class AstraDesktopApp extends Application {
                     || a.startsWith("--capture-survey=")
                     || a.startsWith("--capture-archive=")
                     || a.startsWith("--capture-precision=")
+                    || a.startsWith("--capture-transit-detection=")
+                    || a.startsWith("--capture-brand-family=")
                     || a.startsWith("--capture-orbital")
                     || a.startsWith("--capture-observatory=")
                     || a.startsWith("--capture-spectra=")
-                    || a.startsWith("--capture-dashboard="))) {
+                    || a.startsWith("--capture-dashboard=")
+                    || a.startsWith("--capture-startup="))) {
                 String outFile = rawArgs.stream()
                         .filter(a -> a.startsWith("--capture-skyvision=")
                                 || a.startsWith("--capture-planetexplorer=")
                                 || a.startsWith("--capture-survey=")
                                 || a.startsWith("--capture-archive=")
                                 || a.startsWith("--capture-precision=")
+                                || a.startsWith("--capture-transit-detection=")
+                                || a.startsWith("--capture-brand-family=")
                                 || a.startsWith("--capture-orbital")
                                 || a.startsWith("--capture-observatory=")
                                 || a.startsWith("--capture-spectra=")
-                                || a.startsWith("--capture-dashboard="))
+                                || a.startsWith("--capture-dashboard=")
+                                || a.startsWith("--capture-startup="))
                         .findFirst().orElse("");
                 outFile = outFile.substring(outFile.indexOf('=') + 1);
                 final String finalOutFile = outFile;
@@ -463,12 +487,13 @@ public class AstraDesktopApp extends Application {
         brandRow.setAlignment(Pos.CENTER_LEFT);
         brandRow.setPadding(new Insets(0, 4, 14, 4));
 
-        Node logo = AstraComponents.nexusBrandmark(24);
-        Label brandTitle = new Label("ASTRA");
-        brandTitle.getStyleClass().add("brand-title");
-        Label brandSub = new Label("NEXUS OBSERVATORY");
+        Node compactLogo = ElysianBrand.createCompactIcon(ElysianBrand.Division.GENERAL, 24);
+        compactLogo.setVisible(false);
+        compactLogo.setManaged(false);
+        Node fullWordmark = ElysianBrand.createWordmark(ElysianBrand.Division.GENERAL, 126);
+        Label brandSub = new Label(ElysianBrand.Division.GENERAL.tagline());
         brandSub.getStyleClass().add("brand-subtitle");
-        VBox brandText = new VBox(1, brandTitle, brandSub);
+        VBox brandText = new VBox(2, fullWordmark, brandSub);
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -482,6 +507,8 @@ public class AstraDesktopApp extends Application {
             sidebar.setPrefWidth(sidebarCollapsed ? 68 : 236);
             brandText.setVisible(!sidebarCollapsed);
             brandText.setManaged(!sidebarCollapsed);
+            compactLogo.setVisible(sidebarCollapsed);
+            compactLogo.setManaged(sidebarCollapsed);
             collapseBtn.setText(sidebarCollapsed ? "▶" : "◀");
             for (Label gl : groupLabels) {
                 gl.setVisible(!sidebarCollapsed);
@@ -492,7 +519,7 @@ public class AstraDesktopApp extends Application {
             }
         });
 
-        brandRow.getChildren().addAll(logo, brandText, spacer, collapseBtn);
+        brandRow.getChildren().addAll(compactLogo, brandText, spacer, collapseBtn);
         sidebar.getChildren().add(brandRow);
 
         String[] icons = {
@@ -596,6 +623,7 @@ public class AstraDesktopApp extends Application {
 
         VBox topStack = new VBox(header, stepper);
         shell.setTop(topStack);
+        contentHost.setMinSize(0, 0);
         shell.setCenter(contentHost);
 
         // Bottom Status Bar
@@ -637,20 +665,27 @@ public class AstraDesktopApp extends Application {
     }
 
     private void updateBackgroundPaletteForWorkspace(int idx) {
-        switch (idx) {
-            case 11 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#F5C76B"),
-                    javafx.scene.paint.Color.web("#FB923C"), javafx.scene.paint.Color.web("#8B5CF6")); // HORIZON / PRECISION
-            case 12 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#8B5CF6"),
-                    javafx.scene.paint.Color.web("#F472B6"), javafx.scene.paint.Color.web("#F5C76B")); // ORBITAL
-            case 13 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#FB923C"),
-                    javafx.scene.paint.Color.web("#A78BFA"), javafx.scene.paint.Color.web("#F5C76B")); // OBSERVATORY
-            case 14 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#2DD4BF"),
-                    javafx.scene.paint.Color.web("#F472B6"), javafx.scene.paint.Color.web("#F5C76B")); // SPECTRA
-            case 9 -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#34D399"),
-                    javafx.scene.paint.Color.web("#FB923C"), javafx.scene.paint.Color.web("#8B5CF6")); // Survey
-            default -> cosmicBackground.setWorkspacePalette(javafx.scene.paint.Color.web("#8B5CF6"),
-                    javafx.scene.paint.Color.web("#2DD4BF"), javafx.scene.paint.Color.web("#F5C76B")); // NEXUS
+        ElysianBrand.Division div = switch (idx) {
+            case 7 -> ElysianBrand.Division.SKY_VISION;
+            case 9 -> ElysianBrand.Division.SURVEY_INTELLIGENCE;
+            case 10 -> ElysianBrand.Division.RESEARCH_ARCHIVE;
+            case 11 -> ElysianBrand.Division.HORIZON;
+            case 12 -> ElysianBrand.Division.ORBITAL;
+            case 13 -> ElysianBrand.Division.OBSERVATORY;
+            case 14 -> ElysianBrand.Division.SPECTRA;
+            case 3, 4, 5 -> ElysianBrand.Division.PRECISION;
+            default -> ElysianBrand.Division.NEXUS;
+        };
+        if (headerWorkspaceTitle != null) {
+            headerWorkspaceTitle.setText(navLabels.get(idx));
+            headerWorkspaceTitle.setStyle("-fx-text-fill: " + div.stop0() + ";");
+            headerWorkspaceTitle.setTooltip(new Tooltip(div.title() + " — " + div.tagline()));
         }
+        cosmicBackground.setWorkspacePalette(
+                javafx.scene.paint.Color.web(div.stop0()),
+                javafx.scene.paint.Color.web(div.stop100()),
+                javafx.scene.paint.Color.web(div.stop48())
+        );
     }
 
     private void refreshCosmosDashboardTelemetryAsync() {
@@ -685,45 +720,82 @@ public class AstraDesktopApp extends Application {
         }, "cosmos-dashboard-telemetry").start();
     }
 
-    private void showCinematicStartupOverlay(BorderPane appRoot) {
-        if (!(appRoot.getCenter() instanceof StackPane centerHost)) {
+    private void showCinematicStartupOverlay(StackPane centerHost, boolean holdForCapture) {
+        if (centerHost == null) {
             return;
         }
-        VBox splash = new VBox(10);
+        VBox splash = new VBox(18);
         splash.setAlignment(Pos.CENTER);
-        splash.setStyle("-fx-background-color: rgba(5,8,20,0.94);");
-        Node mark = AstraComponents.nexusBrandmark(48);
-        Label title = new Label("ASTRA ORBITAL");
-        title.setStyle("-fx-text-fill: #f1f5f9; -fx-font-size: 26px; -fx-font-weight: bold; -fx-letter-spacing: 3px;");
-        Label sub = new Label("Astronomical Signal & Transit Research Analyzer  •  NEXUS Observatory");
-        sub.setStyle("-fx-text-fill: #7dd3fc; -fx-font-size: 12px;");
+        splash.setStyle("-fx-background-color: #05070D;");
+        VBox banner = ElysianBrand.createBrandBanner(ElysianBrand.Division.GENERAL, 320, true);
+        Label initLbl = new Label("Initializing verified scientific pipelines & PostgreSQL catalog...");
+        initLbl.setStyle("-fx-text-fill: #778397; -fx-font-family: 'JetBrains Mono', monospace; -fx-font-size: 11px;");
         Button skipBtn = new Button("Skip Intro");
         skipBtn.getStyleClass().add("btn-secondary");
-        splash.getChildren().addAll(mark, title, sub, skipBtn);
+        splash.getChildren().addAll(banner, initLbl, skipBtn);
         centerHost.getChildren().add(splash);
 
-        javafx.animation.ScaleTransition pulse = new javafx.animation.ScaleTransition(Duration.millis(850), mark);
-        pulse.setFromX(0.92);
-        pulse.setFromY(0.92);
-        pulse.setToX(1.06);
-        pulse.setToY(1.06);
-        pulse.setAutoReverse(true);
-        pulse.setCycleCount(2);
-        pulse.play();
+        if (holdForCapture) {
+            skipBtn.setOnAction(e -> centerHost.getChildren().remove(splash));
+            return;
+        }
 
-        FadeTransition fadeOut = new FadeTransition(Duration.millis(550), splash);
-        fadeOut.setDelay(Duration.millis(1200));
+        banner.setOpacity(0.0);
+        FadeTransition fadeIn = new FadeTransition(Duration.millis(650), banner);
+        fadeIn.setFromValue(0.0);
+        fadeIn.setToValue(1.0);
+        fadeIn.play();
+
+        FadeTransition fadeOut = new FadeTransition(Duration.millis(500), splash);
+        fadeOut.setDelay(Duration.millis(1450));
         fadeOut.setFromValue(1.0);
         fadeOut.setToValue(0.0);
         fadeOut.setOnFinished(e -> centerHost.getChildren().remove(splash));
         fadeOut.play();
 
         skipBtn.setOnAction(e -> {
+            fadeIn.stop();
             fadeOut.stop();
-            pulse.stop();
             centerHost.getChildren().remove(splash);
         });
         splash.setOnMouseClicked(e -> skipBtn.fire());
+    }
+
+    private javafx.scene.Node buildBrandFamilyShowcaseOverlay() {
+        VBox page = new VBox(20);
+        page.setAlignment(Pos.CENTER);
+        page.setPadding(new Insets(28, 36, 28, 36));
+        page.setStyle("-fx-background-color: #05070D;");
+
+        Label header = new Label("ASTRA ELYSIAN — OFFICIAL BRAND FAMILY & 10-DIVISION ARCHITECTURE");
+        header.setStyle("-fx-font-size: 16px; -fx-font-weight: 700; -fx-text-fill: #F5F7FA; -fx-letter-spacing: 2.2px;");
+        Label sub = new Label("ASTRONOMICAL SIGNAL & TRANSIT RESEARCH ANALYZER  •  MIDNIGHT BLACK DESIGN SYSTEM (#05070D)");
+        sub.setStyle("-fx-font-size: 11px; -fx-text-fill: #8E9BAE; -fx-letter-spacing: 1.4px;");
+
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(16);
+        grid.setVgap(16);
+        grid.setAlignment(Pos.CENTER);
+
+        ElysianBrand.Division[] divs = ElysianBrand.Division.values();
+        for (int i = 0; i < divs.length; i++) {
+            ElysianBrand.Division div = divs[i];
+            VBox card = new VBox(10);
+            card.setAlignment(Pos.CENTER);
+            card.setPadding(new Insets(18, 16, 18, 16));
+            card.setPrefWidth(250);
+            card.setPrefHeight(175);
+            card.setStyle("-fx-background-color: #090B12; -fx-background-radius: 12; "
+                    + "-fx-border-color: " + div.stop0() + "55; -fx-border-radius: 12; -fx-border-width: 1;");
+            VBox banner = ElysianBrand.createBrandBanner(div, 185, div == ElysianBrand.Division.GENERAL);
+            Label stops = new Label(div.stop0() + " → " + div.stop100());
+            stops.setStyle("-fx-font-family: 'JetBrains Mono', monospace; -fx-font-size: 10px; -fx-text-fill: #6D7A8E;");
+            card.getChildren().addAll(banner, stops);
+            grid.add(card, i % 5, i / 5);
+        }
+
+        page.getChildren().addAll(header, sub, grid);
+        return page;
     }
 
     private void loadNexusFonts() {

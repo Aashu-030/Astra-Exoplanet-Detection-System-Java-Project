@@ -38,7 +38,7 @@ public class CosmicBackgroundPane extends StackPane {
 
     private final Canvas canvas = new Canvas(1440, 900);
     private final Star[] stars = new Star[140];
-    private BackgroundMode mode = BackgroundMode.CINEMATIC;
+    private BackgroundMode mode = BackgroundMode.SIMPLIFIED;
     private double intensity = 0.72;
     private Color accentA = Color.web("#8B5CF6"); // Nebula Purple
     private Color accentB = Color.web("#2DD4BF"); // Aurora Teal
@@ -132,8 +132,12 @@ public class CosmicBackgroundPane extends StackPane {
             return;
         }
         GraphicsContext gc = canvas.getGraphicsContext2D();
-        gc.setFill(Color.web("#090B19"));
+        gc.setFill(Color.web("#05070D"));
         gc.fillRect(0, 0, w, h);
+
+        if (mode == BackgroundMode.SIMPLIFIED) {
+            return;
+        }
 
         double k = intensity;
         // Layered radial nebula blooms

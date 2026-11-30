@@ -182,13 +182,18 @@ public class StellarSystemSimulatorView extends BorderPane {
         AmbientLight ambient = new AmbientLight(Color.rgb(75, 85, 110));
         worldRoot.getChildren().addAll(systemGroup, sunLight, ambient);
 
-        SubScene sub = new SubScene(worldRoot, 900, 560, true, SceneAntialiasing.BALANCED);
-        sub.setFill(Color.rgb(5, 8, 20));
+        SubScene sub = new SubScene(worldRoot, 640, 440, true, SceneAntialiasing.BALANCED);
+        sub.setFill(Color.web("#05070D"));
         sub.setCamera(camera);
 
-        StackPane host = new StackPane(sub);
-        sub.widthProperty().bind(host.widthProperty());
-        sub.heightProperty().bind(host.heightProperty());
+        ResponsiveSubSceneHost host = new ResponsiveSubSceneHost(sub);
+        host.setOnResizeCallback(() -> {
+            double maxOrbit = bodies.stream()
+                    .mapToDouble(b -> "Physical-scale".equals(scaleModeBox.getValue())
+                            ? b.physicalOrbitRadius() : b.cinematicOrbitRadius())
+                    .max().orElse(320.0);
+            camZoom.setZ(Math.max(-2800, Math.min(-260, host.computeFitZ(maxOrbit + 30.0, camera.getFieldOfView(), 1.18))));
+        });
 
         sub.setOnMousePressed(e -> {
             lastMouseX = e.getSceneX();
@@ -204,7 +209,8 @@ public class StellarSystemSimulatorView extends BorderPane {
         });
         sub.setOnScroll(e -> {
             double z = camZoom.getZ() + e.getDeltaY() * 1.1;
-            camZoom.setZ(Math.max(-2400, Math.min(-200, z)));
+            camZoom.setZ(Math.max(-2800, Math.min(-200, z)));
+            e.consume();
         });
 
         setCenter(host);

@@ -14,7 +14,7 @@ ASTRA is built as a modular Maven application separating numerical methods, arch
 * **`astra-astronomy`**: NASA MAST archive retrieval, FITS file ingestion (via `nom-tam-fits`), astronomical metadata handling, and NASA Exoplanet Archive TAP API integration.
 * **`astra-validation`**: Synthetic light-curve generation, algorithm benchmarks, injection-recovery experiments, and scientific regression testing.
 * **`astra-storage`**: PostgreSQL persistence, analysis runs, transit candidate records, and experiment metadata.
-* **`astra-desktop`**: Modern dark-mode ASTRA NEXUS JavaFX research workstation (`#070B14` / `#0B1220` / `#111B2E` design system in `astra-dark.css`, bundled Space Grotesk / Inter / JetBrains Mono fonts, reusable `AstraComponents` including `planetCard`, centralized `AstraState`, off-FX-thread `ScientificAnalysisService`, and 13 modular workspaces including **Sky Vision**, **Planet Explorer**, **Survey Intelligence**, **Research Archive**, and **Precision & Datasets**).
+* **`astra-desktop`**: Modern ASTRA ELYSIAN Midnight Black (`#05070D` / `#090B12` / `#0E1119` design system in `astra-dark.css`, official `ElysianBrand` 10-division SVG wordmark, bundled Space Grotesk / Inter / JetBrains Mono fonts, `ResponsiveSubSceneHost` 3D engine, centralized `AstraState`, off-FX-thread `ScientificAnalysisService`, and 15 modular workspaces including **Sky Vision**, **Planet Explorer**, **Survey Intelligence**, **Research Archive**, **Precision & Datasets**, **ASTRA ORBITAL**, **ASTRA OBSERVATORY**, and **ASTRA SPECTRA**).
 * **`astra-cli`**: Headless CLI entry point for reproducible batch processing, HPC execution, and automated scientific pipelines.
 
 ---
@@ -53,11 +53,15 @@ cd astra-cli
 
 ### 4. Launch Desktop Application (JavaFX)
 ```cmd
+scripts\launch-astra.cmd
+```
+Or directly via Maven:
+```cmd
 set JAVA_HOME=C:\Program Files\Java\jdk-27.0.1.0.3
 cd /d C:\astra
 .\mvnw.cmd javafx:run -pl astra-desktop
 ```
-Optional workspace launch flags: `--sky-vision`, `--planet-explorer`, `--survey-intelligence`, `--research-archive`, `--precision-intelligence`, `--orbital`, `--orbital-system`, `--orbital-transit`, `--orbital-compare`, `--orbital-atlas`, `--orbital-atmosphere`, `--observatory`, `--spectra`, `--offline-demo`.
+Optional workspace launch flags: `--sky-vision`, `--planet-explorer`, `--survey-intelligence`, `--research-archive`, `--precision-intelligence`, `--orbital`, `--orbital-system`, `--orbital-transit`, `--orbital-compare`, `--orbital-atlas`, `--orbital-atmosphere`, `--observatory`, `--spectra`, `--transit-detection`, `--offline-demo`.
 
 ### 6. Standalone 50-Million-Star Ingestion (Phase 6E)
 * `scripts\ingest-start.cmd [targetRows]`

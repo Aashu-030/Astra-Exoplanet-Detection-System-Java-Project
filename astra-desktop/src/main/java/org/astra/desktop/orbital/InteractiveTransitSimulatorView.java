@@ -154,12 +154,13 @@ public class InteractiveTransitSimulatorView extends BorderPane {
             AmbientLight amb = new AmbientLight(Color.rgb(180, 160, 130));
 
             Group root3D = new Group(starSphere, planetSphere, light, amb);
-            SubScene sub = new SubScene(root3D, 500, 320, true, SceneAntialiasing.BALANCED);
-            sub.setFill(Color.rgb(5, 8, 20));
+            SubScene sub = new SubScene(root3D, 500, 280, true, SceneAntialiasing.BALANCED);
+            sub.setFill(Color.web("#05070D"));
             sub.setCamera(cam);
-            sub.widthProperty().bind(viewport3D.widthProperty());
-            sub.heightProperty().bind(viewport3D.heightProperty());
-            viewport3D.getChildren().add(sub);
+            ResponsiveSubSceneHost host = new ResponsiveSubSceneHost(sub);
+            host.setOnResizeCallback(() -> cam.setTranslateZ(Math.min(-320, host.computeFitZ(160.0, cam.getFieldOfView(), 1.25))));
+            viewport3D.setMinSize(0, 0);
+            viewport3D.getChildren().add(host);
         } else {
             viewport3D.getChildren().add(new Label("3D transit view unavailable in headless mode."));
         }

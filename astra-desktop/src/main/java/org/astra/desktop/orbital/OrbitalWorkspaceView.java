@@ -149,19 +149,21 @@ public class OrbitalWorkspaceView extends BorderPane {
         presentationBtn.getStyleClass().add("btn-primary");
         presentationBtn.setOnAction(e -> launchPresentationMode());
 
-        FlowPane topBar = new FlowPane(8, 6,
+        FlowPane topBar = new FlowPane(6, 4,
                 backBtn, forwardBtn, globalSearchField,
                 randomFilterBox, randomBtn, favoritesBox, recentBox,
                 infoToggle, screenshotBtn, audioToggle, presentationBtn
         );
-        topBar.setPadding(new Insets(8, 12, 8, 12));
+        topBar.setPadding(new Insets(5, 10, 5, 10));
         topBar.setAlignment(Pos.CENTER_LEFT);
-        topBar.setStyle("-fx-background-color: rgba(10,16,34,0.94); -fx-border-color: rgba(88,180,255,0.22); -fx-border-width: 0 0 1 0;");
+        topBar.setStyle("-fx-background-color: rgba(9,11,18,0.96); -fx-border-color: rgba(44,52,67,0.75); -fx-border-width: 0 0 1 0;");
         setTop(topBar);
     }
 
     private void buildTabs() {
         BorderPane explorerPane = new BorderPane(planetView3D);
+        explorerPane.setMinSize(0, 0);
+        planetView3D.setMinSize(0, 0);
         explorerPane.setRight(infoPanel);
         BorderPane.setMargin(infoPanel, new Insets(8));
 

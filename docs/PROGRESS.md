@@ -1,6 +1,23 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–6C HORIZON Completed
+## Milestone Status: Phase 1–6F ELYSIAN Completed
+
+### Phase 6F: ELYSIAN — Brand Identity, Midnight Black Design System & Responsive 3D Engine [COMPLETED]
+1. **Responsive 3D Viewport Engine (`astra-desktop`)**:
+   - Diagnosed JavaFX `SubScene` min-size feedback loop and missing viewport clipping; implemented `ResponsiveSubSceneHost` (`minSize(0, 0)`, exact `Rectangle` clip, `layoutChildren()` sizing, `computeFitZ(...)` aspect-ratio-aware framing) across all 5 3D views (`OrbitalPlanetView3D`, `StellarSystemSimulatorView`, `InteractiveTransitSimulatorView`, `PlanetComparisonLabView`, `StarAtlas3DView`).
+   - Verified at `1280x720`, `1440x880`, and `1920x1080` with dedicated `BorderPane` bottom controls and `stage.setMinHeight(600)`.
+2. **Official Brand Family (`ELYSIAN SIGNATURE`) & Midnight Black (`#05070D`) Design System**:
+   - Implemented exact approved SVG wordmark (`astra-elysian-wordmark.svg`, `viewBox="0 0 360 110"`) and all 10 official divisions (`GENERAL`, `NEXUS`, `PRECISION`, `HORIZON`, `ORBITAL`, `OBSERVATORY`, `SPECTRA`, `SKY_VISION`, `SURVEY_INTELLIGENCE`, `RESEARCH_ARCHIVE`) in `ElysianBrand`.
+   - Switched application canvas to Midnight Black (`#05070D`) + Obsidian/Carbon/Graphite/Gunmetal/Titanium surface hierarchy (`astra-dark.css`, `CosmicBackgroundPane`).
+3. **Safe Launcher, Documentation & Concurrent Ingestion Preservation**:
+   - Added `scripts/launch-astra.cmd` and Phase 6F ELYSIAN documentation while keeping active PostgreSQL 16 and HORIZON 50M ingestion completely uninterrupted.
+
+---
+
+### Phase 6D–6E: ORBITAL & COSMOS [COMPLETED]
+- Delivered 3D planetary exploration (`ASTRA ORBITAL`), multi-observatory JWST/HST/TESS/DSS2 archive access (`ASTRA OBSERVATORY`), and transmission spectroscopy (`ASTRA SPECTRA`).
+
+---
 
 ### Phase 6C: HORIZON — 10M+ Dataset Expansion, Recall Correction, Advanced Validation & GPU Audit [COMPLETED]
 1. **Recall Regression Diagnosis & Hybrid BLS+TLS (`astra-core`, `astra-validation`)**:

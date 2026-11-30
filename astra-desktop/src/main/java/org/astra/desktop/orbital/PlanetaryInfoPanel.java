@@ -47,8 +47,9 @@ public class PlanetaryInfoPanel extends VBox {
         setPadding(new Insets(12));
         setStyle("-fx-background-color: rgba(12,18,36,0.92); -fx-background-radius: 10; "
                 + "-fx-border-color: rgba(88,180,255,0.22); -fx-border-radius: 10;");
-        setPrefWidth(376);
-        setMinWidth(320);
+        setPrefWidth(316);
+        setMinWidth(240);
+        setMaxWidth(360);
 
         headerTitle.setStyle("-fx-text-fill: #f1f5f9; -fx-font-size: 15px; -fx-font-weight: bold;");
         provenanceBadge.setStyle("-fx-background-color: rgba(56,189,248,0.16); -fx-text-fill: #7dd3fc; "

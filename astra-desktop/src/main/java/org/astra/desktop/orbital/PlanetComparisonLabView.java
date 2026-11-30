@@ -123,12 +123,13 @@ public class PlanetComparisonLabView extends BorderPane {
             light.setTranslateZ(-500);
             AmbientLight amb = new AmbientLight(Color.rgb(70, 80, 105));
             Group root = new Group(sceneGroup, light, amb);
-            SubScene sub = new SubScene(root, 800, 320, true, SceneAntialiasing.BALANCED);
-            sub.setFill(Color.rgb(5, 8, 20));
+            SubScene sub = new SubScene(root, 640, 280, true, SceneAntialiasing.BALANCED);
+            sub.setFill(Color.web("#05070D"));
             sub.setCamera(cam);
-            sub.widthProperty().bind(viewportHost.widthProperty());
-            sub.heightProperty().bind(viewportHost.heightProperty());
-            viewportHost.getChildren().add(sub);
+            ResponsiveSubSceneHost host = new ResponsiveSubSceneHost(sub);
+            host.setOnResizeCallback(() -> cam.setTranslateZ(Math.min(-420, host.computeFitZ(305.0, cam.getFieldOfView(), 1.18))));
+            viewportHost.setMinSize(0, 0);
+            viewportHost.getChildren().add(host);
         } else {
             viewportHost.getChildren().add(new Label("3D Comparison unavailable in headless mode."));
         }

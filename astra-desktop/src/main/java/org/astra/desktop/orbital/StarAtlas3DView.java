@@ -121,13 +121,12 @@ public class StarAtlas3DView extends BorderPane {
         AmbientLight amb = new AmbientLight(Color.rgb(220, 230, 255));
         worldRoot.getChildren().addAll(starCloudGroup, amb);
 
-        SubScene sub = new SubScene(worldRoot, 900, 540, true, SceneAntialiasing.BALANCED);
-        sub.setFill(Color.rgb(5, 8, 20));
+        SubScene sub = new SubScene(worldRoot, 640, 440, true, SceneAntialiasing.BALANCED);
+        sub.setFill(Color.web("#05070D"));
         sub.setCamera(camera);
 
-        StackPane host = new StackPane(sub);
-        sub.widthProperty().bind(host.widthProperty());
-        sub.heightProperty().bind(host.heightProperty());
+        ResponsiveSubSceneHost host = new ResponsiveSubSceneHost(sub);
+        host.setOnResizeCallback(() -> camZoom.setZ(Math.max(-2200, Math.min(-280, host.computeFitZ(340.0, camera.getFieldOfView(), 1.15)))));
 
         sub.setOnMousePressed(e -> {
             lastMouseX = e.getSceneX();
@@ -141,7 +140,10 @@ public class StarAtlas3DView extends BorderPane {
             camRotY.setAngle(camRotY.getAngle() + dx * 0.4);
             camRotX.setAngle(Math.max(-88, Math.min(88, camRotX.getAngle() - dy * 0.4)));
         });
-        sub.setOnScroll(e -> camZoom.setZ(Math.max(-2200, Math.min(-120, camZoom.getZ() + e.getDeltaY() * 1.1))));
+        sub.setOnScroll(e -> {
+            camZoom.setZ(Math.max(-2200, Math.min(-120, camZoom.getZ() + e.getDeltaY() * 1.1)));
+            e.consume();
+        });
 
         setCenter(host);
     }

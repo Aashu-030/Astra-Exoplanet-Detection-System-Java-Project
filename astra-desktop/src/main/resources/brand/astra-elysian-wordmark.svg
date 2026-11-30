@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 360 110">
+  <defs>
+    <linearGradient id="elysianSignature"
+        gradientUnits="userSpaceOnUse"
+        x1="36" y1="0" x2="326" y2="0">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="48%" stop-color="#F1E8FF"/>
+      <stop offset="100%" stop-color="#EAA6D2"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#elysianSignature)"
+     stroke-width="2.5"
+     fill="none"
+     stroke-linecap="square"
+     stroke-linejoin="miter">
+    <path d="M36 92 L57 49 L78 92
+             M261 92 L282 49 L303 92"/>
+    <path d="M134 49 H106
+             C97 49 93 54 93 60
+             C93 66 97 70 106 70
+             H122
+             C130 70 135 75 135 81
+             C135 88 130 92 122 92
+             H93"/>
+    <path d="M170.5 39 V92"/>
+    <path d="M206 92 V49 H229
+             Q245 49 245 61
+             Q245 72 229 72
+             H206
+             M225 72 L247 92"/>
+  </g>
+  <path d="M147.75 37.75 H181
+           C231 37.75 280 38.8 316 39
+           C280 39.2 231 40.25 181 40.25
+           H147.75 Z"
+        fill="url(#elysianSignature)"/>
+</svg>
