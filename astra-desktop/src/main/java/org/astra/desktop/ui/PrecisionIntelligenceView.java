@@ -180,7 +180,7 @@ public final class PrecisionIntelligenceView extends ScrollPane {
                             indexBytes = rs.getLong(2);
                         }
                     }
-                    try (var ps = conn.prepareStatement("SELECT COUNT(*), COALESCE(MAX(updated_at)::text, 'N/A') FROM ingestion_checkpoints");
+                    try (var ps = conn.prepareStatement("SELECT COUNT(*), COALESCE(MAX(completed_at)::text, 'N/A') FROM horizon_ingestion_checkpoints");
                          var rs = ps.executeQuery()) {
                         if (rs.next()) {
                             checkpoints = rs.getInt(1);

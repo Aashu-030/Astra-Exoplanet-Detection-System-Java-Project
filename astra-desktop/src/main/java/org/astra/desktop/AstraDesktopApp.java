@@ -129,6 +129,9 @@ public class AstraDesktopApp extends Application {
     private SpectraWorkspaceView spectraWorkspaceView;
     private SettingsView settingsView;
     private final CosmicBackgroundPane cosmicBackground = new CosmicBackgroundPane();
+    private final org.astra.desktop.runtime.AdaptivePerformanceController performanceController =
+            new org.astra.desktop.runtime.AdaptivePerformanceController();
+    private org.astra.desktop.runtime.UiResponsivenessWatchdog uiWatchdog;
 
     @Override
     public void start(Stage stage) {
@@ -138,6 +141,9 @@ public class AstraDesktopApp extends Application {
         stage.setMinHeight(600);
 
         loadNexusFonts();
+        uiWatchdog = new org.astra.desktop.runtime.UiResponsivenessWatchdog(
+                () -> (activeWorkspaceIndex >= 0 && activeWorkspaceIndex < navLabels.size())
+                        ? navLabels.get(activeWorkspaceIndex) : "NEXUS Home");
         initViews();
 
         BorderPane root = new BorderPane();
@@ -170,6 +176,39 @@ public class AstraDesktopApp extends Application {
         stage.setScene(scene);
         stage.setWidth(sceneW);
         stage.setHeight(sceneH);
+        stage.iconifiedProperty().addListener((o, wasMin, isMin) -> {
+            if (isMin) {
+                cosmicBackground.onPause();
+                if (activeWorkspaceIndex >= 0 && activeWorkspaceIndex < views.size()
+                        && views.get(activeWorkspaceIndex) instanceof org.astra.desktop.runtime.WorkspaceLifecycle wl) {
+                    wl.onPause();
+                }
+            } else {
+                cosmicBackground.onResume();
+                if (activeWorkspaceIndex >= 0 && activeWorkspaceIndex < views.size()
+                        && views.get(activeWorkspaceIndex) instanceof org.astra.desktop.runtime.WorkspaceLifecycle wl) {
+                    wl.onResume();
+                }
+            }
+        });
+        for (String a : rawArgs) {
+            if (a.startsWith("--bg-mode=")) {
+                try {
+                    cosmicBackground.setMode(CosmicBackgroundPane.BackgroundMode.valueOf(
+                            a.substring("--bg-mode=".length()).trim().toUpperCase(Locale.ROOT)));
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        uiWatchdog.start();
+        performanceController.addListener(level -> Platform.runLater(() -> {
+            if (level >= 1 && cosmicBackground.getMode() == CosmicBackgroundPane.BackgroundMode.CINEMATIC_SKY) {
+                cosmicBackground.setMode(CosmicBackgroundPane.BackgroundMode.DEPTH_SKY);
+            }
+            if (level >= 2) {
+                cosmicBackground.setDensityScale(0.65);
+            }
+        }));
         stage.show();
 
         state.addListener(this::refreshHeaderAndStepper);
@@ -550,7 +589,13 @@ public class AstraDesktopApp extends Application {
             orbitalWorkspaceView.explorePlanet(model);
             selectWorkspace(IDX_ORBITAL);
         });
-        settingsView = new SettingsView(state);
+        settingsView = new SettingsView(
+                state,
+                cosmicBackground,
+                performanceController,
+                uiWatchdog,
+                () -> (activeWorkspaceIndex >= 0 && activeWorkspaceIndex < navLabels.size())
+                        ? navLabels.get(activeWorkspaceIndex) : "NEXUS Home");
 
         views.addAll(List.of(
                 nexusHomeView,
@@ -769,20 +814,36 @@ public class AstraDesktopApp extends Application {
         return shell;
     }
 
+    @Override
+    public void stop() {
+        if (uiWatchdog != null) uiWatchdog.stop();
+        cosmicBackground.dispose();
+        if (orbitalWorkspaceView != null) orbitalWorkspaceView.dispose();
+        org.astra.desktop.runtime.AstraTaskManager.getInstance().shutdown();
+    }
+
     private void selectWorkspace(int index) {
         this.activeWorkspaceIndex = index;
         for (int i = 0; i < views.size(); i++) {
             boolean active = (i == index);
             Node view = views.get(i);
+            boolean wasVisible = view.isVisible();
             view.setVisible(active);
             view.setManaged(active);
+            if (view instanceof org.astra.desktop.runtime.WorkspaceLifecycle wl) {
+                if (active) wl.onActivate();
+                else if (wasVisible) wl.onDeactivate();
+            }
             navButtons.get(i).getStyleClass().remove("nav-button-active");
             if (active) {
                 navButtons.get(i).getStyleClass().add("nav-button-active");
                 headerWorkspaceTitle.setText(navLabels.get(i));
+                if (view == settingsView) {
+                    settingsView.refreshDiagnostics();
+                }
                 if (!state.isReducedMotion()) {
                     view.setOpacity(0.0);
-                    FadeTransition ft = new FadeTransition(Duration.millis(160), view);
+                    FadeTransition ft = new FadeTransition(Duration.millis(140), view);
                     ft.setFromValue(0.0);
                     ft.setToValue(1.0);
                     ft.play();
@@ -791,6 +852,7 @@ public class AstraDesktopApp extends Application {
                 }
             }
         }
+        cosmicBackground.nudgeWorkspaceParallax(index);
         updateBackgroundPaletteForWorkspace(index);
         refreshHeaderAndStepper();
     }

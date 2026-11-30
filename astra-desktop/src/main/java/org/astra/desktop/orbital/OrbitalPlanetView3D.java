@@ -18,17 +18,20 @@ import javafx.scene.shape.TriangleMesh;
 import javafx.scene.transform.Rotate;
 import javafx.scene.transform.Translate;
 
+import org.astra.desktop.runtime.AstraTaskManager;
+import org.astra.desktop.runtime.WorkspaceLifecycle;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Random;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * Reusable interactive JavaFX 3D planetary exploration viewport for ASTRA ORBITAL.
  * Supports 360-degree orbit rotation, pan, scroll zoom with limits, auto-rotation,
- * quality presets, screenshot export, and explicit artistic-impression labeling.
+ * quality presets, bounded asynchronous texture generation with cancellation,
+ * explicit lifecycle pause/resume, screenshot export, and artistic-impression labeling.
  */
-public class OrbitalPlanetView3D extends StackPane {
+public class OrbitalPlanetView3D extends StackPane implements WorkspaceLifecycle {
 
     private static final double MIN_ZOOM_Z = -190.0;
     private static final double MAX_ZOOM_Z = -1400.0;
@@ -99,8 +102,12 @@ public class OrbitalPlanetView3D extends StackPane {
         }
     };
 
+    private boolean active = false;
+    private final String textureSlotKey = "orbital-tex-" + System.identityHashCode(this);
+    private volatile long lastTextureGenMs = 0L;
+
     public OrbitalPlanetView3D(boolean showControls) {
-        setStyle("-fx-background-color: #05070D; -fx-background-radius: 10; -fx-border-color: #2C3443; -fx-border-radius: 10;");
+        setStyle("-fx-background-color: #05070D; -fx-background-radius: 10; -fx-border-color: #1C2230; -fx-border-radius: 10;");
         setMinSize(0, 0);
         setPrefSize(Region.USE_COMPUTED_SIZE, Region.USE_COMPUTED_SIZE);
         setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
@@ -119,7 +126,44 @@ public class OrbitalPlanetView3D extends StackPane {
         }
 
         buildOverlays(showControls);
-        spinTimer.start();
+        // Lifecycle-managed: spinTimer starts only when workspace activates (Phase 6H NOCTIS)
+    }
+
+    @Override
+    public void onActivate() {
+        active = true;
+        if (!reducedMotion) {
+            spinTimer.start();
+        }
+    }
+
+    @Override
+    public void onDeactivate() {
+        active = false;
+        spinTimer.stop();
+        AstraTaskManager.getInstance().cancelSlot(textureSlotKey);
+    }
+
+    @Override
+    public void onPause() {
+        spinTimer.stop();
+    }
+
+    @Override
+    public void onResume() {
+        if (active && !reducedMotion) {
+            spinTimer.start();
+        }
+    }
+
+    @Override
+    public void dispose() {
+        spinTimer.stop();
+        AstraTaskManager.getInstance().cancelSlot(textureSlotKey);
+    }
+
+    public long getLastTextureGenMs() {
+        return lastTextureGenMs;
     }
 
     private void build3DScene() {
@@ -357,9 +401,23 @@ public class OrbitalPlanetView3D extends StackPane {
         loadingOverlay.setVisible(true);
 
         ProceduralPlanetRenderer.GraphicsPreset preset = currentPreset;
-        CompletableFuture
-                .supplyAsync(() -> ProceduralPlanetRenderer.generateTextures(model, preset))
-                .thenAccept(textures -> Platform.runLater(() -> applyTextures(model, preset, textures)));
+        AstraTaskManager.getInstance().submitLatest(
+                AstraTaskManager.Category.TEXTURE,
+                textureSlotKey,
+                "Generate " + model.planetName() + " (" + preset + ")",
+                gen -> {
+                    ProceduralPlanetRenderer.PlanetTextures textures =
+                            ProceduralPlanetRenderer.generateTextures(model, preset);
+                    lastTextureGenMs = textures.generationMs();
+                    if (!AstraTaskManager.getInstance().isLatest(textureSlotKey, gen)) {
+                        return;
+                    }
+                    Platform.runLater(() -> {
+                        if (AstraTaskManager.getInstance().isLatest(textureSlotKey, gen)) {
+                            applyTextures(model, preset, textures);
+                        }
+                    });
+                });
     }
 
     private void applyTextures(OrbitalPlanetModel model,

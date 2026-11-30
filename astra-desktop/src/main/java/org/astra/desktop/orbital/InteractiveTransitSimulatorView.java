@@ -75,12 +75,20 @@ public class InteractiveTransitSimulatorView extends BorderPane {
 
     public InteractiveTransitSimulatorView(AstraState state) {
         this.astraState = state;
-        setStyle("-fx-background-color: #050814;");
+        setStyle("-fx-background-color: #05070D;");
 
         buildTopControls();
         buildCenterSplit();
         recomputeModelCurve();
-        timer.start();
+        // Lifecycle-managed: timer starts only when activated (Phase 6H NOCTIS)
+    }
+
+    public void setActive(boolean active) {
+        if (active && !reducedMotion) {
+            timer.start();
+        } else {
+            timer.stop();
+        }
     }
 
     public void setReducedMotion(boolean reducedMotion) {

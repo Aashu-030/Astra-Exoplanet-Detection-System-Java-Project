@@ -38,8 +38,8 @@
 
 /* --- Application Shell --- */
 .sidebar {
-    -fx-background-color: #090B12;
-    -fx-border-color: #2C3443;
+    -fx-background-color: rgba(7, 9, 15, 0.88);
+    -fx-border-color: #1C2230;
     -fx-border-width: 0 1 0 0;
 }
 
@@ -67,8 +67,8 @@
 }
 
 .top-header {
-    -fx-background-color: #090B12;
-    -fx-border-color: #2C3443;
+    -fx-background-color: rgba(7, 9, 15, 0.84);
+    -fx-border-color: #1C2230;
     -fx-border-width: 0 0 1 0;
 }
 
@@ -80,14 +80,14 @@
 }
 
 .stepper-bar {
-    -fx-background-color: #090B12;
-    -fx-border-color: #2C3443;
+    -fx-background-color: rgba(9, 11, 18, 0.84);
+    -fx-border-color: #1C2230;
     -fx-border-width: 0 0 1 0;
 }
 
 .status-bar {
-    -fx-background-color: #05070D;
-    -fx-border-color: #2C3443;
+    -fx-background-color: rgba(5, 7, 13, 0.92);
+    -fx-border-color: #1C2230;
     -fx-border-width: 1 0 0 0;
 }
 

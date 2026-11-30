@@ -193,8 +193,10 @@ public class GlobalAstronomicalSearchService {
                        OR LOWER(COALESCE(s.epic_id, '')) LIKE ?
                     LIMIT ?
                     """;
-            try (Connection conn = cfg.openConnection();
-                 PreparedStatement ps = conn.prepareStatement(sql)) {
+            try (Connection conn = cfg.openConnection()) {
+                conn.setReadOnly(true);
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setQueryTimeout(5);
                 String pat = qLower + "%";
                 for (int i = 1; i <= 5; i++) {
                     ps.setString(i, pat);
@@ -225,6 +227,7 @@ public class GlobalAstronomicalSearchService {
                                 ra, dec, Double.isFinite(dist) ? String.format(Locale.US, " • %.1f pc", dist) : "");
                         out.add(new SearchResultItem(cname, sub, "HORIZON Star", starStub, ra, dec));
                     }
+                }
                 }
             }
         } catch (Exception ignored) {

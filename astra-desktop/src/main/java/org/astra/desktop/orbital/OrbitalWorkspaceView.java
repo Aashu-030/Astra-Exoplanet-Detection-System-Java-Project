@@ -17,6 +17,8 @@ import javafx.util.Duration;
 import org.astra.astronomy.skyvision.SkyVisionCatalogClient;
 import org.astra.desktop.state.AstraState;
 
+import org.astra.desktop.runtime.WorkspaceLifecycle;
+
 import java.io.File;
 import java.util.*;
 import java.util.function.Supplier;
@@ -32,7 +34,7 @@ import java.util.function.Supplier;
  *     <li>Global Search, Random World Discovery, Favorites, History, and Presentation Mode</li>
  * </ul>
  */
-public class OrbitalWorkspaceView extends BorderPane {
+public class OrbitalWorkspaceView extends BorderPane implements WorkspaceLifecycle {
 
     private final GlobalAstronomicalSearchService searchService = new GlobalAstronomicalSearchService();
     private final OrbitalPlanetView3D planetView3D = new OrbitalPlanetView3D(true);
@@ -579,5 +581,41 @@ public class OrbitalWorkspaceView extends BorderPane {
                 planetView3D.setPlanet(activePlanet);
             }
         }
+    }
+
+    @Override
+    public void onActivate() {
+        syncActiveSubTabTimers(true);
+    }
+
+    @Override
+    public void onDeactivate() {
+        syncActiveSubTabTimers(false);
+    }
+
+    @Override
+    public void onPause() {
+        syncActiveSubTabTimers(false);
+    }
+
+    @Override
+    public void onResume() {
+        syncActiveSubTabTimers(true);
+    }
+
+    @Override
+    public void dispose() {
+        syncActiveSubTabTimers(false);
+        planetView3D.dispose();
+        atmoView3D.dispose();
+        ambientAudio.setEnabled(false);
+    }
+
+    private void syncActiveSubTabTimers(boolean workspaceActive) {
+        int sel = tabs.getSelectionModel().getSelectedIndex();
+        if (workspaceActive && sel == 0) planetView3D.onActivate(); else planetView3D.onDeactivate();
+        systemView.setActive(workspaceActive && sel == 1);
+        transitView.setActive(workspaceActive && sel == 2);
+        if (workspaceActive && sel == 5) atmoView3D.onActivate(); else atmoView3D.onDeactivate();
     }
 }

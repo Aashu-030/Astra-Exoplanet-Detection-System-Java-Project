@@ -1,6 +1,18 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–6G AETHER Completed
+## Milestone Status: Phase 1–6H NOCTIS Completed
+
+### Phase 6H: NOCTIS — True Midnight-Sky 3D Starfield, Freeze Resolution, Concurrency & Ingestion Reliability [COMPLETED]
+1. **Freeze Diagnosis & Bounded Runtime (`AstraTaskManager`, `UiResponsivenessWatchdog`, `WorkspaceLifecycle`, `AdaptivePerformanceController`)**:
+   - Diagnosed idle `QuantumRenderer-0` churn (`3,390 ms` / 64s) and `1.36 GiB` working set via `jcmd`; paused hidden 3D `AnimationTimer`s via `WorkspaceLifecycle` + minimize auto-pause, replaced ad-hoc threads with 7 bounded pools + generation-ID superseding (`55` rapid switches -> `54` cancelled, `0.260 s`), added 5s read-only DB query timeouts, and added live FX heartbeat watchdog (`0 ms` P95, `0` stalls).
+2. **True Midnight-Black 3D Starfield (`CosmicBackgroundPane`)**:
+   - Eliminated blue background fog; implemented 560-star perspective-projected 3D starfield over `#05070D` (`STATIC_SKY`, `DEPTH_SKY`, `CINEMATIC_SKY`, `PURE_MIDNIGHT`; `1.49 ms` draw, zero per-frame allocations).
+3. **HORIZON Ingestion Stall Diagnosis, Stale-PID Detection & SLF4J Fix (`HorizonStandaloneIngestor`, `astra-storage/pom.xml`)**:
+   - Proved unchanged `10,433,310` count came from a stale `RUNNING` status file after process exit; added PID/heartbeat tracking, explicit 19-state enum, stale-PID `STALLED_OR_UNRESPONSIVE` reporting, and runtime `logback-classic` (fixing SLF4J warnings).
+4. **Live Local Diagnostics (`SettingsView`)**:
+   - Added real uptime, heap, FX heartbeat latency, stall count, task queue metrics, texture cache MB, and starfield engine state without fabricating GPU/FPS metrics.
+
+---
 
 ### Phase 6G: AETHER — Flagship NEXUS Homepage, Planetary Graphics Engine & Scientific Visualization [COMPLETED]
 1. **True NEXUS Homepage & Context-Aware Shell (`NexusHomeView`, `AstraDesktopApp`, `AstraVersion`)**:

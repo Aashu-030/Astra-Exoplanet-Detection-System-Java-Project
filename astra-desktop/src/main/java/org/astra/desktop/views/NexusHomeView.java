@@ -52,11 +52,11 @@ public class NexusHomeView extends ScrollPane {
 
     public NexusHomeView() {
         setFitToWidth(true);
-        setStyle("-fx-background-color: #05070D; -fx-background: #05070D;");
+        setStyle("-fx-background-color: transparent; -fx-background: transparent;");
 
         VBox page = new VBox(20);
         page.setPadding(new Insets(22, 28, 28, 28));
-        page.setStyle("-fx-background-color: #05070D;");
+        page.setStyle("-fx-background-color: transparent;");
 
         page.getChildren().addAll(
                 buildHeroSection(),
@@ -143,7 +143,7 @@ public class NexusHomeView extends ScrollPane {
     private VBox buildHeroSection() {
         VBox hero = new VBox(14);
         hero.setPadding(new Insets(24, 26, 22, 26));
-        hero.setStyle("-fx-background-color: linear-gradient(to bottom right, #0B0F1A, #090B12, #0E111D);"
+        hero.setStyle("-fx-background-color: rgba(9, 11, 18, 0.84);"
                 + "-fx-background-radius: 14; -fx-border-color: #2C3443; -fx-border-radius: 14; -fx-border-width: 1;");
 
         HBox topRow = new HBox(16);
@@ -240,7 +240,11 @@ public class NexusHomeView extends ScrollPane {
             while (recentSearches.size() > 6) recentSearches.removeLast();
             rebuildRecentSearchChips();
         }
-        new Thread(() -> {
+        org.astra.desktop.runtime.AstraTaskManager.getInstance().submitLatest(
+                org.astra.desktop.runtime.AstraTaskManager.Category.SEARCH,
+                "nexus-universal-search",
+                "Search " + q,
+                gen -> {
             if (searchService.getLocalCatalog().isEmpty()) {
                 try {
                     var records = new org.astra.astronomy.skyvision.SkyVisionCatalogClient().getAllCatalogRecords(false);
@@ -250,8 +254,11 @@ public class NexusHomeView extends ScrollPane {
                 } catch (Exception ignored) {
                 }
             }
+            if (!org.astra.desktop.runtime.AstraTaskManager.getInstance().isLatest("nexus-universal-search", gen)) return;
             List<GlobalAstronomicalSearchService.SearchResultItem> localMatches = searchService.searchSync(q, 5);
+            if (!org.astra.desktop.runtime.AstraTaskManager.getInstance().isLatest("nexus-universal-search", gen)) return;
             Platform.runLater(() -> {
+                if (!org.astra.desktop.runtime.AstraTaskManager.getInstance().isLatest("nexus-universal-search", gen)) return;
                 searchResultsBox.getChildren().clear();
                 Label localHdr = new Label("LOCAL CATALOG & POSTGRESQL MATCHES (" + localMatches.size() + ")");
                 localHdr.setStyle("-fx-text-fill: #34D399; -fx-font-size: 10.5px; -fx-font-weight: bold;");
@@ -307,7 +314,7 @@ public class NexusHomeView extends ScrollPane {
                 searchResultsBox.setVisible(true);
                 searchResultsBox.setManaged(true);
             });
-        }, "nexus-universal-search").start();
+        });
     }
 
     private FlowPane buildLiveMetricsRow() {

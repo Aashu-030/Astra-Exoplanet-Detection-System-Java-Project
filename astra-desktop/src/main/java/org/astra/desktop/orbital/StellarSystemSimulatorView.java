@@ -86,7 +86,7 @@ public class StellarSystemSimulatorView extends BorderPane {
 
     public StellarSystemSimulatorView(GlobalAstronomicalSearchService searchService) {
         this.searchService = searchService;
-        setStyle("-fx-background-color: #050814;");
+        setStyle("-fx-background-color: #05070D;");
 
         buildControlsBar();
         if (Platform.isSupported(ConditionalFeature.SCENE3D)) {
@@ -94,7 +94,15 @@ public class StellarSystemSimulatorView extends BorderPane {
         } else {
             setCenter(new Label("3D Scene3D unavailable in headless mode."));
         }
-        timer.start();
+        // Lifecycle-managed: timer starts only when activated (Phase 6H NOCTIS)
+    }
+
+    public void setActive(boolean active) {
+        if (active && !reducedMotion) {
+            timer.start();
+        } else {
+            timer.stop();
+        }
     }
 
     public void setOnExplorePlanet(Consumer<OrbitalPlanetModel> onExplorePlanet) {
