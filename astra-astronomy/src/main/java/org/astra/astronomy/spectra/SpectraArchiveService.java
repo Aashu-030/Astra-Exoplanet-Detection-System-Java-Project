@@ -175,7 +175,7 @@ public class SpectraArchiveService {
                 SpectrumCategory.TRANSMISSION,
                 "Transit Depth (Rp/R*)^2", "ppm",
                 "Rustamkulov et al. (2023), Nature 614; Alderson et al. (2023), Nature 614",
-                "Published JWST ERS 1366 Reference Spectrum",
+                "Curated Digitized Literature Summary (17 Binned Reference Points — Not Full-Resolution Native x1d Array)",
                 buildWasp39JwstPoints(),
                 List.of(
                         new PublishedMolecularFinding("CO2", EvidenceStatus.PUBLISHED_DETECTION, "26 sigma (4.3 um)", "JWST ERS Team (2023)"),
@@ -193,7 +193,7 @@ public class SpectraArchiveService {
                 SpectrumCategory.TRANSMISSION,
                 "Transit Depth (Rp/R*)^2", "ppm",
                 "Wakeford et al. (2018), AJ 155, 29",
-                "Published Hubble Reference Spectrum",
+                "Curated Digitized Literature Summary (9 Binned Reference Points — Not Full-Resolution Native x1d Array)",
                 buildWasp39HstPoints(),
                 List.of(
                         new PublishedMolecularFinding("H2O", EvidenceStatus.PUBLISHED_DETECTION, "Detected (1.4 um)", "Wakeford+2018"),
@@ -209,7 +209,7 @@ public class SpectraArchiveService {
                 SpectrumCategory.TRANSMISSION,
                 "Transit Depth (Rp/R*)^2", "ppm",
                 "Madhusudhan et al. (2023), ApJL 956, L13",
-                "Published JWST Cycle 1 Reference Spectrum",
+                "Curated Digitized Literature Summary (11 Binned Reference Points — Not Full-Resolution Native x1d Array)",
                 buildK218bPoints(),
                 List.of(
                         new PublishedMolecularFinding("CH4", EvidenceStatus.PUBLISHED_DETECTION, "~5 sigma", "Madhusudhan+2023"),

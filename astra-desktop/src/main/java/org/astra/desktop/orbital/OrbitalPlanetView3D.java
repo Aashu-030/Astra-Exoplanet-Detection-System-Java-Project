@@ -44,10 +44,11 @@ public class OrbitalPlanetView3D extends StackPane {
     private final Translate camZoom = new Translate(0, 0, DEFAULT_ZOOM_Z);
 
     private Sphere planetSphere;
+    private Sphere cloudSphere;
     private Sphere atmosphereSphere;
     private MeshView ringMesh;
-    private final PointLight starLight = new PointLight(Color.rgb(255, 246, 232));
-    private final AmbientLight ambientLight = new AmbientLight(Color.rgb(34, 42, 62));
+    private final PointLight starLight = new PointLight(Color.rgb(255, 244, 228));
+    private final AmbientLight ambientLight = new AmbientLight(Color.rgb(14, 18, 28));
 
     private SubScene subScene;
     private ResponsiveSubSceneHost subSceneHost;
@@ -90,6 +91,10 @@ public class OrbitalPlanetView3D extends StackPane {
                 planetSpinDeg = (planetSpinDeg + dt * 14.0 * speedSlider.getValue()) % 360.0;
                 planetAssembly.setRotationAxis(Rotate.Y_AXIS);
                 planetAssembly.setRotate(planetSpinDeg);
+                if (cloudSphere != null) {
+                    cloudSphere.setRotationAxis(Rotate.Y_AXIS);
+                    cloudSphere.setRotate((planetSpinDeg * 0.28) % 360.0);
+                }
             }
         }
     };
@@ -123,9 +128,9 @@ public class OrbitalPlanetView3D extends StackPane {
         camera.setFieldOfView(38.0);
         camera.getTransforms().addAll(camPan, camRotY, camRotX, camZoom);
 
-        starLight.setTranslateX(-720);
-        starLight.setTranslateY(-240);
-        starLight.setTranslateZ(-520);
+        starLight.setTranslateX(-960);
+        starLight.setTranslateY(-260);
+        starLight.setTranslateZ(160);
 
         buildStarfield();
         worldRoot.getChildren().addAll(starBackdrop, planetAssembly, starLight, ambientLight);
@@ -193,12 +198,20 @@ public class OrbitalPlanetView3D extends StackPane {
         topLeft.setMouseTransparent(true);
         StackPane.setAlignment(topLeft, Pos.TOP_LEFT);
 
-        disclaimerLabel.setStyle("-fx-background-color: rgba(15,23,42,0.82); -fx-text-fill: #fbbf24; "
+        disclaimerLabel.setStyle("-fx-background-color: rgba(9,11,18,0.88); -fx-text-fill: #F5C76B; "
                 + "-fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 4 9; "
-                + "-fx-background-radius: 6; -fx-border-color: rgba(251,191,36,0.35); -fx-border-radius: 6;");
+                + "-fx-background-radius: 6; -fx-border-color: rgba(245,199,107,0.38); -fx-border-radius: 6;");
         disclaimerLabel.setMouseTransparent(true);
-        StackPane.setAlignment(disclaimerLabel, Pos.TOP_RIGHT);
-        StackPane.setMargin(disclaimerLabel, new Insets(12));
+        Label atmoNotice = new Label("ILLUSTRATIVE ATMOSPHERIC LAYER — NOT MEASURED CLOUD STRUCTURE");
+        atmoNotice.setStyle("-fx-background-color: rgba(9,11,18,0.84); -fx-text-fill: #94A3B8; "
+                + "-fx-font-size: 9.5px; -fx-padding: 3 8; -fx-background-radius: 5; "
+                + "-fx-border-color: #1C2230; -fx-border-radius: 5;");
+        atmoNotice.setMouseTransparent(true);
+        VBox topRightDisclaimers = new VBox(4, disclaimerLabel, atmoNotice);
+        topRightDisclaimers.setAlignment(Pos.TOP_RIGHT);
+        topRightDisclaimers.setMouseTransparent(true);
+        StackPane.setAlignment(topRightDisclaimers, Pos.TOP_RIGHT);
+        StackPane.setMargin(topRightDisclaimers, new Insets(12));
 
         ProgressIndicator spinner = new ProgressIndicator();
         spinner.setMaxSize(36, 36);
@@ -206,11 +219,11 @@ public class OrbitalPlanetView3D extends StackPane {
         loadingText.setStyle("-fx-text-fill: #cbd5e1; -fx-font-size: 12px;");
         loadingOverlay.getChildren().addAll(spinner, loadingText);
         loadingOverlay.setAlignment(Pos.CENTER);
-        loadingOverlay.setStyle("-fx-background-color: rgba(5,8,20,0.65);");
+        loadingOverlay.setStyle("-fx-background-color: rgba(5,7,13,0.68);");
         loadingOverlay.setVisible(false);
         loadingOverlay.setMouseTransparent(true);
 
-        viewportStack.getChildren().addAll(topLeft, disclaimerLabel, loadingOverlay);
+        viewportStack.getChildren().addAll(topLeft, topRightDisclaimers, loadingOverlay);
 
         if (showControls) {
             autoRotateBtn.setSelected(true);
@@ -363,25 +376,36 @@ public class OrbitalPlanetView3D extends StackPane {
         mat.setDiffuseMap(textures.diffuseMap());
         mat.setBumpMap(textures.bumpMap());
         mat.setSpecularMap(textures.specularMap());
-        mat.setSpecularPower(22.0);
+        mat.setSpecularColor(Color.rgb(140, 150, 165));
+        mat.setSpecularPower(64.0);
         if (textures.selfIlluminationMap() != null) {
             mat.setSelfIlluminationMap(textures.selfIlluminationMap());
         }
         planetSphere.setMaterial(mat);
         planetAssembly.getChildren().add(planetSphere);
 
-        atmosphereSphere = new Sphere(92.4, Math.max(28, divs / 2));
+        cloudSphere = null;
+        if (textures.cloudMap() != null) {
+            cloudSphere = new Sphere(89.6, Math.max(64, divs));
+            PhongMaterial cloudMat = new PhongMaterial();
+            cloudMat.setDiffuseMap(textures.cloudMap());
+            cloudMat.setSpecularColor(Color.TRANSPARENT);
+            cloudSphere.setMaterial(cloudMat);
+            planetAssembly.getChildren().add(cloudSphere);
+        }
+
+        atmosphereSphere = new Sphere(91.4, Math.max(64, divs));
         PhongMaterial atmoMat = new PhongMaterial(textures.atmosphereColor());
         atmoMat.setSpecularColor(Color.TRANSPARENT);
         atmosphereSphere.setMaterial(atmoMat);
         planetAssembly.getChildren().add(atmosphereSphere);
 
-        Sphere outerGlow = new Sphere(95.2, Math.max(24, divs / 2));
+        Sphere outerGlow = new Sphere(93.8, Math.max(48, divs / 2));
         Color glowCol = new Color(
                 textures.atmosphereColor().getRed(),
                 textures.atmosphereColor().getGreen(),
                 textures.atmosphereColor().getBlue(),
-                Math.min(0.11, textures.atmosphereColor().getOpacity() * 0.45));
+                Math.min(0.045, textures.atmosphereColor().getOpacity() * 0.48));
         PhongMaterial glowMat = new PhongMaterial(glowCol);
         glowMat.setSpecularColor(Color.TRANSPARENT);
         outerGlow.setMaterial(glowMat);

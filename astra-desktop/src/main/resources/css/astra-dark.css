@@ -249,82 +249,117 @@
     -fx-border-color: rgba(145, 166, 191, 0.28);
 }
 
-/* --- Buttons --- */
-.button {
+/* --- Buttons (Professional Visual Hierarchy) --- */
+.button, .toggle-button {
     -fx-font-family: "Inter", "Segoe UI", sans-serif;
-    -fx-font-size: 13px;
+    -fx-font-size: 12.5px;
     -fx-font-weight: 600;
-    -fx-background-radius: 9;
-    -fx-border-radius: 9;
-    -fx-padding: 8 15 8 15;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-padding: 7 14 7 14;
     -fx-cursor: hand;
 }
 
+.button:disabled, .toggle-button:disabled {
+    -fx-opacity: 0.45;
+    -fx-cursor: default;
+}
+
 .btn-primary {
-    -fx-background-color: linear-gradient(to right, #8B5CF6, #2DD4BF);
-    -fx-text-fill: #090B19;
+    -fx-background-color: #6366F1;
+    -fx-text-fill: #FFFFFF;
     -fx-font-weight: bold;
-    -fx-border-color: rgba(241, 245, 249, 0.28);
+    -fx-border-color: rgba(196, 181, 253, 0.35);
     -fx-border-width: 1;
 }
 
 .btn-primary:hover {
-    -fx-background-color: linear-gradient(to right, #A78BFA, #5EEAD4);
-    -fx-effect: dropshadow(gaussian, rgba(139, 92, 246, 0.42), 14, 0.2, 0, 0);
+    -fx-background-color: #818CF8;
+    -fx-effect: dropshadow(gaussian, rgba(99, 102, 241, 0.38), 12, 0.18, 0, 0);
 }
 
 .btn-secondary {
-    -fx-background-color: rgba(27, 32, 53, 0.90);
-    -fx-text-fill: #F1F5F9;
-    -fx-border-color: rgba(167, 139, 250, 0.32);
+    -fx-background-color: #151923;
+    -fx-text-fill: #E2E8F0;
+    -fx-border-color: #2C3443;
     -fx-border-width: 1;
 }
 
 .btn-secondary:hover {
-    -fx-background-color: rgba(40, 46, 78, 0.95);
-    -fx-border-color: #F5C76B;
+    -fx-background-color: #1C2230;
+    -fx-border-color: #818CF8;
+    -fx-text-fill: #FFFFFF;
+}
+
+.btn-secondary:selected {
+    -fx-background-color: rgba(129, 140, 248, 0.22);
+    -fx-border-color: #818CF8;
+    -fx-text-fill: #FFFFFF;
+}
+
+.btn-tertiary {
+    -fx-background-color: transparent;
+    -fx-text-fill: #94A3B8;
+    -fx-border-color: #1C2230;
+    -fx-border-width: 1;
+}
+
+.btn-tertiary:hover {
+    -fx-background-color: #0E1119;
+    -fx-text-fill: #F5F7FA;
+    -fx-border-color: #2C3443;
 }
 
 .btn-gold {
-    -fx-background-color: linear-gradient(to right, #F5C76B, #FB923C);
-    -fx-text-fill: #090B19;
+    -fx-background-color: rgba(245, 199, 107, 0.16);
+    -fx-text-fill: #F5C76B;
     -fx-font-weight: bold;
-    -fx-border-color: rgba(255, 245, 220, 0.30);
+    -fx-border-color: rgba(245, 199, 107, 0.55);
     -fx-border-width: 1;
 }
 
 .btn-gold:hover {
-    -fx-background-color: linear-gradient(to right, #FDE68A, #FDBA74);
-    -fx-effect: dropshadow(gaussian, rgba(245, 199, 107, 0.40), 14, 0.2, 0, 0);
+    -fx-background-color: rgba(245, 199, 107, 0.28);
+    -fx-text-fill: #FEF3C7;
 }
 
 .btn-emerald {
-    -fx-background-color: linear-gradient(to right, #34D399, #2DD4BF);
-    -fx-text-fill: #090B19;
+    -fx-background-color: rgba(52, 211, 153, 0.16);
+    -fx-text-fill: #34D399;
     -fx-font-weight: bold;
-    -fx-border-color: rgba(241, 245, 249, 0.24);
+    -fx-border-color: rgba(52, 211, 153, 0.52);
     -fx-border-width: 1;
+}
+
+.btn-emerald:hover {
+    -fx-background-color: rgba(52, 211, 153, 0.28);
+    -fx-text-fill: #D1FAE5;
 }
 
 .btn-coral {
-    -fx-background-color: linear-gradient(to right, #F472B6, #FB923C);
-    -fx-text-fill: #090B19;
+    -fx-background-color: rgba(251, 146, 60, 0.16);
+    -fx-text-fill: #FB923C;
     -fx-font-weight: bold;
-    -fx-border-color: rgba(241, 245, 249, 0.24);
+    -fx-border-color: rgba(251, 146, 60, 0.52);
     -fx-border-width: 1;
 }
 
+.btn-coral:hover {
+    -fx-background-color: rgba(251, 146, 60, 0.28);
+    -fx-text-fill: #FFEDD5;
+}
+
 .btn-accent-violet {
-    -fx-background-color: linear-gradient(to right, #A78BFA, #8B5CF6);
-    -fx-text-fill: #070B14;
+    -fx-background-color: rgba(167, 139, 250, 0.20);
+    -fx-text-fill: #C4B5FD;
     -fx-font-weight: bold;
-    -fx-border-color: rgba(237, 246, 255, 0.20);
+    -fx-border-color: rgba(167, 139, 250, 0.55);
     -fx-border-width: 1;
 }
 
 .btn-accent-violet:hover {
-    -fx-background-color: linear-gradient(to right, #BBA6FC, #A78BFA);
-    -fx-effect: dropshadow(gaussian, rgba(167, 139, 250, 0.35), 14, 0.2, 0, 0);
+    -fx-background-color: rgba(167, 139, 250, 0.34);
+    -fx-text-fill: #FFFFFF;
 }
 
 .btn-danger {
@@ -449,52 +484,134 @@
     -fx-font-size: 12px;
 }
 
-/* --- Tables & ListViews --- */
+/* --- Tables & ListViews (AETHER High-Contrast Readability Fix) --- */
 .table-view, .list-view {
-    -fx-background-color: #0E1729;
-    -fx-border-color: #283C54;
+    -fx-background-color: #090B12;
+    -fx-control-inner-background: #090B12;
+    -fx-control-inner-background-alt: #0E1119;
+    -fx-border-color: #1C2230;
     -fx-border-radius: 10;
     -fx-background-radius: 10;
+    -fx-table-cell-border-color: rgba(44, 52, 67, 0.45);
+}
+
+.table-view .placeholder .label, .list-view .placeholder .label {
+    -fx-text-fill: #8E9BAE;
+    -fx-font-family: "Inter", "Segoe UI", sans-serif;
+    -fx-font-size: 13px;
 }
 
 .table-view .column-header-background {
-    -fx-background-color: #152236;
+    -fx-background-color: #151923;
+    -fx-background-radius: 9 9 0 0;
 }
 
 .table-view .column-header, .table-view .filler {
     -fx-background-color: transparent;
-    -fx-border-color: #253850;
+    -fx-border-color: #2C3443;
     -fx-border-width: 0 1 1 0;
     -fx-size: 34;
 }
 
 .table-view .column-header .label {
     -fx-font-family: "Space Grotesk", "Segoe UI", sans-serif;
-    -fx-text-fill: #91A6BF;
+    -fx-text-fill: #CBD5E1;
     -fx-font-weight: bold;
     -fx-font-size: 12px;
+    -fx-alignment: CENTER_LEFT;
+    -fx-padding: 0 8 0 8;
 }
 
-.table-row-cell, .list-cell {
-    -fx-background-color: #0E1729;
-    -fx-text-fill: #EDF6FF;
+.table-row-cell {
+    -fx-background-color: #090B12;
+    -fx-cell-size: 30px;
+}
+
+.table-row-cell:filled:even {
+    -fx-background-color: #090B12;
+}
+
+.table-row-cell:filled:odd {
+    -fx-background-color: #0E1119;
+}
+
+.table-row-cell:filled:hover {
+    -fx-background-color: #151923;
+}
+
+.table-row-cell:empty {
+    -fx-background-color: transparent;
     -fx-border-color: transparent;
+}
+
+.table-row-cell:empty .table-cell {
+    -fx-border-width: 0px;
+}
+
+.table-cell {
+    -fx-text-fill: #EDF2F7;
     -fx-font-family: "JetBrains Mono", "Consolas", monospace;
     -fx-font-size: 12px;
+    -fx-alignment: CENTER_LEFT;
+    -fx-padding: 0 8 0 8;
+    -fx-border-color: transparent rgba(44, 52, 67, 0.35) rgba(44, 52, 67, 0.30) transparent;
 }
 
-.table-row-cell:odd, .list-cell:odd {
-    -fx-background-color: #111D32;
+.table-cell .text {
+    -fx-fill: #EDF2F7;
 }
 
-.table-row-cell:selected, .list-cell:selected {
-    -fx-background-color: rgba(66, 232, 245, 0.22);
-    -fx-text-fill: #EDF6FF;
+.table-row-cell:filled:selected, .table-view:focused .table-row-cell:filled:selected {
+    -fx-background-color: rgba(129, 140, 248, 0.28);
+    -fx-background-insets: 0;
 }
 
-.table-row-cell:selected .text, .table-row-cell:selected .label, .list-cell:selected .text {
-    -fx-fill: #EDF6FF;
-    -fx-text-fill: #EDF6FF;
+.table-row-cell:filled:selected .table-cell,
+.table-row-cell:filled:selected .table-cell .text,
+.table-row-cell:filled:selected .text,
+.table-row-cell:filled:selected .label {
+    -fx-text-fill: #FFFFFF;
+    -fx-fill: #FFFFFF;
+}
+
+.list-cell {
+    -fx-background-color: #090B12;
+    -fx-text-fill: #EDF2F7;
+    -fx-font-family: "JetBrains Mono", "Consolas", monospace;
+    -fx-font-size: 12px;
+    -fx-padding: 6 10 6 10;
+}
+
+.list-cell:filled:odd {
+    -fx-background-color: #0E1119;
+}
+
+.list-cell:filled:hover {
+    -fx-background-color: #151923;
+}
+
+.list-cell:empty {
+    -fx-background-color: transparent;
+}
+
+.list-cell:filled:selected, .list-cell:filled:selected .text {
+    -fx-background-color: rgba(129, 140, 248, 0.28);
+    -fx-text-fill: #FFFFFF;
+    -fx-fill: #FFFFFF;
+}
+
+.split-pane {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.split-pane > .split-pane-divider {
+    -fx-background-color: #1C2230;
+    -fx-padding: 2;
+}
+
+.split-pane > .split-pane-divider:hover {
+    -fx-background-color: #818CF8;
 }
 
 /* --- Tabs --- */

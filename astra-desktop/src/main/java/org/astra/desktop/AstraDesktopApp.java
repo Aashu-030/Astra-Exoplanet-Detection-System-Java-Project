@@ -49,7 +49,25 @@ import java.util.*;
  */
 public class AstraDesktopApp extends Application {
 
-    public static final String TITLE = "ASTRA — Astronomical Signal & Transit Research Analyzer";
+    public static final String TITLE = AstraVersion.WINDOW_TITLE;
+
+    private static final int IDX_NEXUS = 0;
+    private static final int IDX_DASHBOARD = 1;
+    private static final int IDX_DATA_EXPLORER = 2;
+    private static final int IDX_SIGNAL = 3;
+    private static final int IDX_TRANSIT = 4;
+    private static final int IDX_CHAR = 5;
+    private static final int IDX_VETTING = 6;
+    private static final int IDX_EXPORT = 7;
+    private static final int IDX_PLANET_EXPLORER = 8;
+    private static final int IDX_SKY_VISION = 9;
+    private static final int IDX_ORBITAL = 10;
+    private static final int IDX_OBSERVATORY = 11;
+    private static final int IDX_SPECTRA = 12;
+    private static final int IDX_HORIZON = 13;
+    private static final int IDX_SURVEY = 14;
+    private static final int IDX_ARCHIVE = 15;
+    private static final int IDX_SETTINGS = 16;
 
     private final AstraState state = new AstraState();
     private final ScientificAnalysisService service = new ScientificAnalysisService(state);
@@ -59,25 +77,30 @@ public class AstraDesktopApp extends Application {
     private boolean sidebarCollapsed = false;
     private final List<Button> navButtons = new ArrayList<>();
     private final List<String> navLabels = List.of(
-            "Dashboard",
+            "NEXUS Home",
+            "Analysis Dashboard",
             "Data Explorer",
             "Signal Processing",
             "Transit Detection",
             "Planet Characterization",
             "Modeling & Vetting",
             "Results & Export",
-            "Sky Vision",
             "Planet Explorer",
-            "Survey Intelligence",
-            "Research Archive",
-            "Precision & Datasets",
+            "Sky Vision",
             "ASTRA ORBITAL",
             "ASTRA OBSERVATORY",
             "ASTRA SPECTRA",
+            "ASTRA HORIZON",
+            "Survey Intelligence",
+            "Research Archive",
             "Settings"
     );
 
     private Label headerWorkspaceTitle;
+    private Label headerDivisionTagline;
+    private HBox headerBrandSlot;
+    private HBox transitActionBox;
+    private HBox stepperBar;
     private Label headerTargetBadge;
     private Label headerStatusBadge;
     private Label bottomStatusLabel;
@@ -87,6 +110,7 @@ public class AstraDesktopApp extends Application {
     private final StackPane contentHost = new StackPane();
     private final List<Node> views = new ArrayList<>();
 
+    private NexusHomeView nexusHomeView;
     private DashboardView dashboardView;
     private DataExplorerView dataExplorerView;
     private SignalProcessingView signalProcessingView;
@@ -173,11 +197,22 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-spectra="));
         boolean openTransitDetection = rawArgs.contains("--transit-detection")
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-transit-detection="));
+        boolean openAnalysisDashboard = rawArgs.contains("--analysis-dashboard")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-analysis-dashboard="));
+        boolean openSettings = rawArgs.contains("--settings")
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-settings="));
         boolean openBrandFamily = rawArgs.stream().anyMatch(a -> a.startsWith("--capture-brand-family="));
-        selectWorkspace(openSpectra ? 14 : (openObservatory ? 13 : (openOrbital ? 12
-                : (openPrecisionIntelligence ? 11
-                : (openResearchArchive ? 10 : (openSurveyIntelligence ? 9 : (openPlanetExplorer ? 8 : (openSkyVision ? 7
-                : (openTransitDetection ? 3 : 0)))))))));
+        selectWorkspace(openSpectra ? IDX_SPECTRA
+                : (openObservatory ? IDX_OBSERVATORY
+                : (openOrbital ? IDX_ORBITAL
+                : (openPrecisionIntelligence ? IDX_HORIZON
+                : (openResearchArchive ? IDX_ARCHIVE
+                : (openSurveyIntelligence ? IDX_SURVEY
+                : (openPlanetExplorer ? IDX_PLANET_EXPLORER
+                : (openSkyVision ? IDX_SKY_VISION
+                : (openTransitDetection ? IDX_TRANSIT
+                : (openAnalysisDashboard ? IDX_DASHBOARD
+                : (openSettings ? IDX_SETTINGS : IDX_NEXUS)))))))))));
         if (openOrbital) {
             if (rawArgs.contains("--orbital-system") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-system="))) {
                 orbitalWorkspaceView.selectSubTab(1);
@@ -189,6 +224,19 @@ public class AstraDesktopApp extends Application {
                 orbitalWorkspaceView.selectSubTab(4);
             } else if (rawArgs.contains("--orbital-atmosphere") || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital-atmosphere="))) {
                 orbitalWorkspaceView.selectSubTab(5);
+            }
+            for (String a : rawArgs) {
+                if (a.startsWith("--orbital-quality=")) {
+                    try {
+                        orbitalWorkspaceView.setGraphicsPreset(
+                                org.astra.desktop.orbital.ProceduralPlanetRenderer.GraphicsPreset.valueOf(
+                                        a.substring("--orbital-quality=".length()).trim().toUpperCase(Locale.ROOT)));
+                    } catch (Exception ignored) {
+                    }
+                } else if (a.startsWith("--orbital-target=")) {
+                    String target = a.substring("--orbital-target=".length()).trim().replace('_', ' ');
+                    Platform.runLater(() -> orbitalWorkspaceView.selectPlanetByName(target));
+                }
             }
         }
         if (openSurveyIntelligence) {
@@ -247,6 +295,8 @@ public class AstraDesktopApp extends Application {
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-archive="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-precision="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-transit-detection="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-analysis-dashboard="))
+                || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-settings="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-brand-family="))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-orbital"))
                 || rawArgs.stream().anyMatch(a -> a.startsWith("--capture-observatory="))
@@ -259,6 +309,8 @@ public class AstraDesktopApp extends Application {
                         || a.startsWith("--capture-survey=") || a.startsWith("--capture-archive=")
                         || a.startsWith("--capture-precision=")
                         || a.startsWith("--capture-transit-detection=")
+                        || a.startsWith("--capture-analysis-dashboard=")
+                        || a.startsWith("--capture-settings=")
                         || a.startsWith("--capture-brand-family=")
                         || a.startsWith("--capture-orbital")
                         || a.startsWith("--capture-observatory=")
@@ -274,6 +326,8 @@ public class AstraDesktopApp extends Application {
                     || a.startsWith("--capture-archive=")
                     || a.startsWith("--capture-precision=")
                     || a.startsWith("--capture-transit-detection=")
+                    || a.startsWith("--capture-analysis-dashboard=")
+                    || a.startsWith("--capture-settings=")
                     || a.startsWith("--capture-brand-family=")
                     || a.startsWith("--capture-orbital")
                     || a.startsWith("--capture-observatory=")
@@ -287,6 +341,8 @@ public class AstraDesktopApp extends Application {
                                 || a.startsWith("--capture-archive=")
                                 || a.startsWith("--capture-precision=")
                                 || a.startsWith("--capture-transit-detection=")
+                                || a.startsWith("--capture-analysis-dashboard=")
+                                || a.startsWith("--capture-settings=")
                                 || a.startsWith("--capture-brand-family=")
                                 || a.startsWith("--capture-orbital")
                                 || a.startsWith("--capture-observatory=")
@@ -333,6 +389,37 @@ public class AstraDesktopApp extends Application {
     }
 
     private void initViews() {
+        nexusHomeView = new NexusHomeView();
+        nexusHomeView.setOnNavigateWorkspace(key -> {
+            switch (key) {
+                case "orbital" -> selectWorkspace(IDX_ORBITAL);
+                case "observatory" -> selectWorkspace(IDX_OBSERVATORY);
+                case "spectra" -> selectWorkspace(IDX_SPECTRA);
+                case "horizon" -> selectWorkspace(IDX_HORIZON);
+                case "precision" -> selectWorkspace(IDX_DASHBOARD);
+                case "skyvision" -> selectWorkspace(IDX_SKY_VISION);
+                case "survey" -> selectWorkspace(IDX_SURVEY);
+                case "archive" -> selectWorkspace(IDX_ARCHIVE);
+                default -> selectWorkspace(IDX_NEXUS);
+            }
+        });
+        nexusHomeView.setOnOpenPlanetInOrbital(model -> {
+            orbitalWorkspaceView.explorePlanet(model);
+            selectWorkspace(IDX_ORBITAL);
+        });
+        nexusHomeView.setOnSearchObservatory(q -> {
+            observatoryWorkspaceView.searchTarget(q);
+            selectWorkspace(IDX_OBSERVATORY);
+        });
+        nexusHomeView.setOnSearchSpectra(q -> {
+            spectraWorkspaceView.selectTargetByName(q);
+            selectWorkspace(IDX_SPECTRA);
+        });
+        nexusHomeView.setOnRandomWorld(() -> {
+            orbitalWorkspaceView.triggerRandomWorld();
+            selectWorkspace(IDX_ORBITAL);
+        });
+
         dashboardView = new DashboardView(
                 state,
                 this::openFitsDialog,
@@ -341,23 +428,23 @@ public class AstraDesktopApp extends Application {
                 () -> loadFits(Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr010666592-2009131105131_llc.fits"), true),
                 () -> loadFits(Path.of("C:\\astra\\astra-astronomy\\src\\test\\resources\\fits\\kplr011446443-2009131105131_llc.fits"), true),
                 this::runFullPipelineOnCurrentTarget,
-                () -> selectWorkspace(1)
+                () -> selectWorkspace(IDX_DATA_EXPLORER)
         );
-        dataExplorerView = new DataExplorerView(state, () -> selectWorkspace(2));
-        signalProcessingView = new SignalProcessingView(state, service, this::setStatus, () -> selectWorkspace(3));
+        dataExplorerView = new DataExplorerView(state, () -> selectWorkspace(IDX_SIGNAL));
+        signalProcessingView = new SignalProcessingView(state, service, this::setStatus, () -> selectWorkspace(IDX_TRANSIT));
         transitDetectionView = new TransitDetectionView(
                 state, service, this::setStatus,
                 midBjd -> {
                     dataExplorerView.zoomToTimestamp(midBjd);
-                    selectWorkspace(1);
+                    selectWorkspace(IDX_DATA_EXPLORER);
                 },
                 () -> {
                     runModelingAndVetting();
-                    selectWorkspace(5);
+                    selectWorkspace(IDX_VETTING);
                 }
         );
-        planetCharacterizationView = new PlanetCharacterizationView(state, this::runModelingAndVetting, () -> selectWorkspace(5));
-        modelingVettingView = new TransitModelingVettingView(state, this::runModelingAndVetting, () -> selectWorkspace(6));
+        planetCharacterizationView = new PlanetCharacterizationView(state, this::runModelingAndVetting, () -> selectWorkspace(IDX_VETTING));
+        modelingVettingView = new TransitModelingVettingView(state, this::runModelingAndVetting, () -> selectWorkspace(IDX_EXPORT));
         resultsExportView = new ResultsExportView(state, service, () -> primaryStage, this::setStatus);
         skyVisionView = new SkyVisionView(
                 state,
@@ -365,7 +452,7 @@ public class AstraDesktopApp extends Application {
                 this::setStatus,
                 fitsPath -> {
                     loadFits(fitsPath, true);
-                    selectWorkspace(1);
+                    selectWorkspace(IDX_DATA_EXPLORER);
                 }
         );
         skyVisionView.setPersistenceBridge(persistenceBridge);
@@ -374,7 +461,7 @@ public class AstraDesktopApp extends Application {
                 this::setStatus,
                 fitsPath -> {
                     loadFits(fitsPath, true);
-                    selectWorkspace(1);
+                    selectWorkspace(IDX_DATA_EXPLORER);
                 }
         );
         surveyIntelligenceView = new SurveyIntelligenceView(
@@ -383,7 +470,7 @@ public class AstraDesktopApp extends Application {
                 this::setStatus,
                 fitsPath -> {
                     loadFits(fitsPath, true);
-                    selectWorkspace(1);
+                    selectWorkspace(IDX_DATA_EXPLORER);
                 }
         );
         surveyIntelligenceView.setPersistenceBridge(persistenceBridge);
@@ -405,106 +492,111 @@ public class AstraDesktopApp extends Application {
 
         dashboardView.setOnCosmosAction(act -> {
             switch (act) {
-                case "ORBITAL" -> selectWorkspace(12);
+                case "ORBITAL" -> selectWorkspace(IDX_ORBITAL);
                 case "RANDOM_WORLD" -> {
                     orbitalWorkspaceView.triggerRandomWorld();
-                    selectWorkspace(12);
+                    selectWorkspace(IDX_ORBITAL);
                 }
-                case "OBSERVATORY" -> selectWorkspace(13);
-                case "SPECTRA" -> selectWorkspace(14);
+                case "OBSERVATORY" -> selectWorkspace(IDX_OBSERVATORY);
+                case "SPECTRA" -> selectWorkspace(IDX_SPECTRA);
                 case "STAR_ATLAS" -> {
                     orbitalWorkspaceView.selectSubTab(4);
-                    selectWorkspace(12);
+                    selectWorkspace(IDX_ORBITAL);
                 }
-                case "SKY_VISION" -> selectWorkspace(7);
-                case "ARCHIVE" -> selectWorkspace(10);
+                case "SKY_VISION" -> selectWorkspace(IDX_SKY_VISION);
+                case "ARCHIVE" -> selectWorkspace(IDX_ARCHIVE);
             }
         });
 
         observatoryWorkspaceView.setOnCompareInOrbital(m -> {
             orbitalWorkspaceView.explorePlanet(m);
-            selectWorkspace(12);
+            selectWorkspace(IDX_ORBITAL);
         });
         observatoryWorkspaceView.setOnOpenInSpectra(t -> {
             spectraWorkspaceView.selectTargetByName(t);
-            selectWorkspace(14);
+            selectWorkspace(IDX_SPECTRA);
         });
         spectraWorkspaceView.setOnOpenInOrbital(m -> {
             orbitalWorkspaceView.explorePlanet(m);
-            selectWorkspace(12);
+            selectWorkspace(IDX_ORBITAL);
         });
         orbitalWorkspaceView.setOnOpenSpectra(t -> {
             spectraWorkspaceView.selectTargetByName(t);
-            selectWorkspace(14);
+            selectWorkspace(IDX_SPECTRA);
         });
         orbitalWorkspaceView.setOnOpenObservatory(t -> {
             observatoryWorkspaceView.searchTarget(t);
-            selectWorkspace(13);
+            selectWorkspace(IDX_OBSERVATORY);
         });
 
         refreshCosmosDashboardTelemetryAsync();
         planetExplorerView.setOnExploreOrbital(model -> {
             orbitalWorkspaceView.explorePlanet(model);
-            selectWorkspace(12);
+            selectWorkspace(IDX_ORBITAL);
         });
         skyVisionView.setOnExploreOrbital(model -> {
             orbitalWorkspaceView.explorePlanet(model);
-            selectWorkspace(12);
+            selectWorkspace(IDX_ORBITAL);
         });
         transitDetectionView.setOnExploreOrbital(model -> {
             orbitalWorkspaceView.explorePlanet(model);
-            selectWorkspace(12);
+            selectWorkspace(IDX_ORBITAL);
         });
         surveyIntelligenceView.setOnExploreOrbital(model -> {
             orbitalWorkspaceView.explorePlanet(model);
-            selectWorkspace(12);
+            selectWorkspace(IDX_ORBITAL);
         });
         researchArchiveView.setOnExploreOrbital(model -> {
             orbitalWorkspaceView.explorePlanet(model);
-            selectWorkspace(12);
+            selectWorkspace(IDX_ORBITAL);
         });
         settingsView = new SettingsView(state);
 
         views.addAll(List.of(
+                nexusHomeView,
                 dashboardView, dataExplorerView, signalProcessingView, transitDetectionView,
                 planetCharacterizationView, modelingVettingView, resultsExportView,
-                skyVisionView, planetExplorerView, surveyIntelligenceView, researchArchiveView,
-                precisionIntelligenceView, orbitalWorkspaceView, observatoryWorkspaceView,
-                spectraWorkspaceView, settingsView
+                planetExplorerView, skyVisionView, orbitalWorkspaceView, observatoryWorkspaceView,
+                spectraWorkspaceView, precisionIntelligenceView, surveyIntelligenceView,
+                researchArchiveView, settingsView
         ));
         contentHost.getChildren().addAll(views);
     }
 
     private VBox buildSidebar() {
-        sidebar = new VBox(6);
+        sidebar = new VBox(4);
         sidebar.getStyleClass().add("sidebar");
-        sidebar.setPrefWidth(236);
+        sidebar.setPrefWidth(248);
         sidebar.setMinWidth(68);
-        sidebar.setPadding(new Insets(16, 12, 16, 12));
+        sidebar.setPadding(new Insets(14, 12, 14, 12));
 
-        // Brand Header + Collapse Toggle
-        HBox brandRow = new HBox(10);
+        // Brand Header + Collapse Toggle (AETHER larger, clearer ELYSIAN wordmark)
+        HBox brandRow = new HBox(8);
         brandRow.setAlignment(Pos.CENTER_LEFT);
-        brandRow.setPadding(new Insets(0, 4, 14, 4));
+        brandRow.setPadding(new Insets(2, 4, 12, 4));
 
-        Node compactLogo = ElysianBrand.createCompactIcon(ElysianBrand.Division.GENERAL, 24);
+        Node compactLogo = ElysianBrand.createCompactIcon(ElysianBrand.Division.GENERAL, 26);
         compactLogo.setVisible(false);
         compactLogo.setManaged(false);
-        Node fullWordmark = ElysianBrand.createWordmark(ElysianBrand.Division.GENERAL, 126);
+        Node fullWordmark = ElysianBrand.createWordmark(ElysianBrand.Division.GENERAL, 162);
         Label brandSub = new Label(ElysianBrand.Division.GENERAL.tagline());
         brandSub.getStyleClass().add("brand-subtitle");
-        VBox brandText = new VBox(2, fullWordmark, brandSub);
+        brandSub.setStyle("-fx-font-size: 9.5px; -fx-letter-spacing: 1.6px; -fx-text-fill: #C4B5FD;");
+        VBox brandText = new VBox(3, fullWordmark, brandSub);
+        brandText.setStyle("-fx-cursor: hand;");
+        brandText.setOnMouseClicked(e -> selectWorkspace(IDX_NEXUS));
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         List<Label> groupLabels = new ArrayList<>();
         Button collapseBtn = new Button("◀");
-        collapseBtn.getStyleClass().add("btn-secondary");
-        collapseBtn.setPadding(new Insets(4, 8, 4, 8));
+        collapseBtn.getStyleClass().add("btn-tertiary");
+        collapseBtn.setMinWidth(Region.USE_PREF_SIZE);
+        collapseBtn.setPadding(new Insets(4, 7, 4, 7));
         collapseBtn.setOnAction(e -> {
             sidebarCollapsed = !sidebarCollapsed;
-            sidebar.setPrefWidth(sidebarCollapsed ? 68 : 236);
+            sidebar.setPrefWidth(sidebarCollapsed ? 68 : 248);
             brandText.setVisible(!sidebarCollapsed);
             brandText.setManaged(!sidebarCollapsed);
             compactLogo.setVisible(sidebarCollapsed);
@@ -523,56 +615,92 @@ public class AstraDesktopApp extends Application {
         sidebar.getChildren().add(brandRow);
 
         String[] icons = {
-                AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_EXPLORER,
-                AstraComponents.ICON_PREPROCESS, AstraComponents.ICON_DETECTION,
-                AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_VETTING,
-                AstraComponents.ICON_EXPORT, AstraComponents.ICON_SKY_VISION,
-                AstraComponents.ICON_CHARACTERIZE, AstraComponents.ICON_DETECTION,
-                AstraComponents.ICON_DASHBOARD, AstraComponents.ICON_DETECTION,
-                AstraComponents.ICON_SKY_VISION, AstraComponents.ICON_SKY_VISION,
-                AstraComponents.ICON_PREPROCESS, AstraComponents.ICON_SETTINGS
+                AstraComponents.ICON_DASHBOARD,    // 0: NEXUS Home
+                AstraComponents.ICON_DASHBOARD,    // 1: Analysis Dashboard
+                AstraComponents.ICON_EXPLORER,     // 2: Data Explorer
+                AstraComponents.ICON_PREPROCESS,   // 3: Signal Processing
+                AstraComponents.ICON_DETECTION,    // 4: Transit Detection
+                AstraComponents.ICON_CHARACTERIZE, // 5: Planet Characterization
+                AstraComponents.ICON_VETTING,      // 6: Modeling & Vetting
+                AstraComponents.ICON_EXPORT,       // 7: Results & Export
+                AstraComponents.ICON_CHARACTERIZE, // 8: Planet Explorer
+                AstraComponents.ICON_SKY_VISION,   // 9: Sky Vision
+                AstraComponents.ICON_SKY_VISION,   // 10: ASTRA ORBITAL
+                AstraComponents.ICON_EXPLORER,     // 11: ASTRA OBSERVATORY
+                AstraComponents.ICON_PREPROCESS,   // 12: ASTRA SPECTRA
+                AstraComponents.ICON_DETECTION,    // 13: ASTRA HORIZON
+                AstraComponents.ICON_VETTING,      // 14: Survey Intelligence
+                AstraComponents.ICON_EXPORT,       // 15: Research Archive
+                AstraComponents.ICON_SETTINGS      // 16: Settings
+        };
+        String[] iconColors = {
+                "#C4B5FD", "#34D399", "#34D399", "#34D399", "#34D399", "#34D399", "#34D399", "#34D399",
+                "#A78BFA", "#6366F1", "#A78BFA", "#FB923C", "#22D3EE",
+                "#D97706", "#14B8A6", "#D4AF77", "#94A3B8"
         };
 
+        VBox navList = new VBox(3);
         for (int i = 0; i < navLabels.size(); i++) {
-            if (i == 0 || i == 7 || i == 15) {
-                String grp = (i == 0) ? "TELEMETRY & TRANSITS" : (i == 7 ? "IMAGING & CATALOG" : "SYSTEM");
+            String grp = switch (i) {
+                case IDX_NEXUS -> "HOME";
+                case IDX_DASHBOARD -> "SCIENTIFIC ANALYSIS";
+                case IDX_PLANET_EXPLORER -> "ASTRONOMICAL EXPLORATION";
+                case IDX_HORIZON -> "RESEARCH INFRASTRUCTURE";
+                case IDX_SETTINGS -> "SYSTEM";
+                default -> null;
+            };
+            if (grp != null) {
                 Label grpLbl = new Label(grp);
                 grpLbl.getStyleClass().add("nav-group-label");
+                grpLbl.setPadding(new Insets(i == 0 ? 2 : 8, 6, 2, 6));
                 groupLabels.add(grpLbl);
-                sidebar.getChildren().add(grpLbl);
+                navList.getChildren().add(grpLbl);
             }
             final int idx = i;
-            Button btn = new Button(navLabels.get(i), AstraComponents.svgIcon(icons[i], 16, "#91A6BF"));
-            btn.setGraphicTextGap(12);
+            Button btn = new Button(navLabels.get(i), AstraComponents.svgIcon(icons[i], 15, iconColors[i]));
+            btn.setGraphicTextGap(10);
             btn.setMaxWidth(Double.MAX_VALUE);
+            btn.setPadding(new Insets(6, 10, 6, 10));
             btn.getStyleClass().add("nav-button");
             btn.setTooltip(new Tooltip(navLabels.get(i)));
             btn.setOnAction(e -> selectWorkspace(idx));
             navButtons.add(btn);
-            sidebar.getChildren().add(btn);
+            navList.getChildren().add(btn);
         }
 
-        Region vSpacer = new Region();
-        VBox.setVgrow(vSpacer, Priority.ALWAYS);
+        ScrollPane navScroll = new ScrollPane(navList);
+        navScroll.setFitToWidth(true);
+        navScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        navScroll.setStyle("-fx-background-color: transparent; -fx-background: transparent;");
+        VBox.setVgrow(navScroll, Priority.ALWAYS);
 
-        Label verLbl = new Label("v1.0.0 | NEXUS 4G");
+        Label verLbl = new Label(AstraVersion.SIDEBAR_VERSION_BADGE);
         verLbl.getStyleClass().add("brand-subtitle");
-        verLbl.setPadding(new Insets(0, 6, 0, 6));
-        sidebar.getChildren().addAll(vSpacer, verLbl);
+        verLbl.setPadding(new Insets(8, 6, 0, 6));
+        sidebar.getChildren().addAll(navScroll, verLbl);
         return sidebar;
     }
 
     private BorderPane buildMainShell() {
         BorderPane shell = new BorderPane();
 
-        // Top Header
+        // Context-Aware Top Header
         HBox header = new HBox(12);
         header.getStyleClass().add("top-header");
         header.setAlignment(Pos.CENTER_LEFT);
-        header.setPadding(new Insets(12, 18, 12, 18));
+        header.setPadding(new Insets(10, 18, 10, 18));
 
-        headerWorkspaceTitle = new Label("Dashboard");
+        headerBrandSlot = new HBox();
+        headerBrandSlot.setAlignment(Pos.CENTER_LEFT);
+
+        headerWorkspaceTitle = new Label("NEXUS Home");
         headerWorkspaceTitle.getStyleClass().add("workspace-title");
+
+        headerDivisionTagline = new Label("YOUR GATEWAY TO THE UNIVERSE");
+        headerDivisionTagline.setStyle("-fx-font-size: 10.5px; -fx-text-fill: #8E9BAE; -fx-letter-spacing: 1.2px;");
+
+        VBox titleCol = new VBox(1, headerWorkspaceTitle, headerDivisionTagline);
+        titleCol.setAlignment(Pos.CENTER_LEFT);
 
         headerTargetBadge = AstraComponents.badge("No Target", "badge-neutral");
         headerStatusBadge = AstraComponents.badge("Idle", "badge-info");
@@ -586,7 +714,7 @@ public class AstraDesktopApp extends Application {
         importBtn.setOnAction(e -> openFitsDialog());
 
         Button demoBtn = new Button("Offline Demo");
-        demoBtn.getStyleClass().add("btn-secondary");
+        demoBtn.getStyleClass().add("btn-tertiary");
         demoBtn.setMinWidth(Region.USE_PREF_SIZE);
         demoBtn.setTooltip(new Tooltip("Load verified cached Kepler-10, Kepler-90 Sky Vision & Kepler-11 Survey offline"));
         demoBtn.setOnAction(e -> activateOfflineDemoMode());
@@ -601,27 +729,30 @@ public class AstraDesktopApp extends Application {
         runBtn.setMinWidth(Region.USE_PREF_SIZE);
         runBtn.setOnAction(e -> runFullPipelineOnCurrentTarget());
 
-        header.getChildren().addAll(headerWorkspaceTitle, headerTargetBadge, headerStatusBadge, spacer, demoBtn, importBtn, saveBtn, runBtn);
+        transitActionBox = new HBox(8, demoBtn, importBtn, saveBtn, runBtn);
+        transitActionBox.setAlignment(Pos.CENTER_RIGHT);
 
-        // Workflow Stepper Bar
-        HBox stepper = new HBox(8);
-        stepper.getStyleClass().add("stepper-bar");
-        stepper.setAlignment(Pos.CENTER_LEFT);
-        stepper.setPadding(new Insets(8, 18, 8, 18));
+        header.getChildren().addAll(headerBrandSlot, titleCol, headerTargetBadge, headerStatusBadge, spacer, transitActionBox);
+
+        // Workflow Stepper Bar (shown ONLY inside Scientific Analysis workflow indices 1..7)
+        stepperBar = new HBox(8);
+        stepperBar.getStyleClass().add("stepper-bar");
+        stepperBar.setAlignment(Pos.CENTER_LEFT);
+        stepperBar.setPadding(new Insets(7, 18, 7, 18));
         AstraState.PipelineStep[] steps = AstraState.PipelineStep.values();
         for (int i = 0; i < steps.length; i++) {
             AstraState.PipelineStep step = steps[i];
             Label pill = AstraComponents.badge(step.getLabel(), "badge-neutral");
             stepperBadges.put(step, pill);
-            stepper.getChildren().add(pill);
+            stepperBar.getChildren().add(pill);
             if (i < steps.length - 1) {
                 Label arrow = new Label("→");
                 arrow.setStyle("-fx-text-fill: #475569; -fx-font-weight: bold;");
-                stepper.getChildren().add(arrow);
+                stepperBar.getChildren().add(arrow);
             }
         }
 
-        VBox topStack = new VBox(header, stepper);
+        VBox topStack = new VBox(header, stepperBar);
         shell.setTop(topStack);
         contentHost.setMinSize(0, 0);
         shell.setCenter(contentHost);
@@ -629,9 +760,9 @@ public class AstraDesktopApp extends Application {
         // Bottom Status Bar
         HBox statusBar = new HBox(10);
         statusBar.getStyleClass().add("status-bar");
-        statusBar.setPadding(new Insets(6, 18, 6, 18));
-        bottomStatusLabel = new Label("Ready. Import a NASA Kepler/TESS FITS or CSV light curve.");
-        bottomStatusLabel.setStyle("-fx-text-fill: #34D399; -fx-font-size: 12px;");
+        statusBar.setPadding(new Insets(5, 18, 5, 18));
+        bottomStatusLabel = new Label("Ready. Explore ASTRA NEXUS or import a NASA Kepler/TESS FITS or CSV light curve.");
+        bottomStatusLabel.setStyle("-fx-text-fill: #34D399; -fx-font-size: 11.5px;");
         statusBar.getChildren().add(bottomStatusLabel);
         shell.setBottom(statusBar);
 
@@ -666,20 +797,36 @@ public class AstraDesktopApp extends Application {
 
     private void updateBackgroundPaletteForWorkspace(int idx) {
         ElysianBrand.Division div = switch (idx) {
-            case 7 -> ElysianBrand.Division.SKY_VISION;
-            case 9 -> ElysianBrand.Division.SURVEY_INTELLIGENCE;
-            case 10 -> ElysianBrand.Division.RESEARCH_ARCHIVE;
-            case 11 -> ElysianBrand.Division.HORIZON;
-            case 12 -> ElysianBrand.Division.ORBITAL;
-            case 13 -> ElysianBrand.Division.OBSERVATORY;
-            case 14 -> ElysianBrand.Division.SPECTRA;
-            case 3, 4, 5 -> ElysianBrand.Division.PRECISION;
-            default -> ElysianBrand.Division.NEXUS;
+            case IDX_NEXUS -> ElysianBrand.Division.NEXUS;
+            case IDX_DASHBOARD, IDX_DATA_EXPLORER, IDX_SIGNAL, IDX_TRANSIT, IDX_CHAR, IDX_VETTING, IDX_EXPORT -> ElysianBrand.Division.PRECISION;
+            case IDX_SKY_VISION -> ElysianBrand.Division.SKY_VISION;
+            case IDX_ORBITAL, IDX_PLANET_EXPLORER -> ElysianBrand.Division.ORBITAL;
+            case IDX_OBSERVATORY -> ElysianBrand.Division.OBSERVATORY;
+            case IDX_SPECTRA -> ElysianBrand.Division.SPECTRA;
+            case IDX_HORIZON -> ElysianBrand.Division.HORIZON;
+            case IDX_SURVEY -> ElysianBrand.Division.SURVEY_INTELLIGENCE;
+            case IDX_ARCHIVE -> ElysianBrand.Division.RESEARCH_ARCHIVE;
+            default -> ElysianBrand.Division.GENERAL;
         };
+        boolean isTransitWorkflow = (idx >= IDX_DASHBOARD && idx <= IDX_EXPORT);
+        if (stepperBar != null) {
+            stepperBar.setVisible(isTransitWorkflow);
+            stepperBar.setManaged(isTransitWorkflow);
+        }
+        if (transitActionBox != null) {
+            transitActionBox.setVisible(isTransitWorkflow);
+            transitActionBox.setManaged(isTransitWorkflow);
+        }
+        if (headerBrandSlot != null) {
+            headerBrandSlot.getChildren().setAll(ElysianBrand.createWordmark(div, 94));
+        }
         if (headerWorkspaceTitle != null) {
             headerWorkspaceTitle.setText(navLabels.get(idx));
             headerWorkspaceTitle.setStyle("-fx-text-fill: " + div.stop0() + ";");
             headerWorkspaceTitle.setTooltip(new Tooltip(div.title() + " — " + div.tagline()));
+        }
+        if (headerDivisionTagline != null) {
+            headerDivisionTagline.setText(div.title() + "  •  " + div.tagline());
         }
         cosmicBackground.setWorkspacePalette(
                 javafx.scene.paint.Color.web(div.stop0()),
@@ -691,16 +838,39 @@ public class AstraDesktopApp extends Application {
     private void refreshCosmosDashboardTelemetryAsync() {
         new Thread(() -> {
             long stars = 0L;
+            int savedSessions = 0;
+            int candidates = 0;
             boolean dbOk = false;
+            List<String> recentItems = new ArrayList<>();
             try {
                 var cfg = org.astra.storage.DbConfig.fromEnvironment();
                 if (cfg.isConfigured()) {
-                    try (var conn = cfg.openConnection();
-                         var ps = conn.prepareStatement("SELECT COUNT(*) FROM stellar_sources");
-                         var rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            stars = rs.getLong(1);
-                            dbOk = true;
+                    try (var conn = cfg.openConnection()) {
+                        try (var ps = conn.prepareStatement("SELECT COUNT(*) FROM stellar_sources");
+                             var rs = ps.executeQuery()) {
+                            if (rs.next()) {
+                                stars = rs.getLong(1);
+                                dbOk = true;
+                            }
+                        }
+                        try (var ps = conn.prepareStatement("SELECT COUNT(*) FROM analysis_sessions");
+                             var rs = ps.executeQuery()) {
+                            if (rs.next()) savedSessions = rs.getInt(1);
+                        } catch (Exception ignored) {
+                        }
+                        try (var ps = conn.prepareStatement("SELECT COUNT(*) FROM transit_candidates");
+                             var rs = ps.executeQuery()) {
+                            if (rs.next()) candidates = rs.getInt(1);
+                        } catch (Exception ignored) {
+                        }
+                        try (var ps = conn.prepareStatement(
+                                "SELECT session_name, target_id, mission, stage, updated_at FROM analysis_sessions ORDER BY updated_at DESC LIMIT 5");
+                             var rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                recentItems.add(String.format(Locale.US, "Session: %s  |  Target: %s (%s)  |  Stage: %s",
+                                        rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)));
+                            }
+                        } catch (Exception ignored) {
                         }
                     }
                 }
@@ -710,14 +880,22 @@ public class AstraDesktopApp extends Application {
             try {
                 double freeGb = java.nio.file.Files.getFileStore(java.nio.file.Path.of("C:\\")).getUsableSpace()
                         / (1024.0 * 1024.0 * 1024.0);
-                freeStr = String.format(Locale.US, "%.2f GB Free SSD (25 GiB Ceiling)", freeGb);
+                freeStr = String.format(Locale.US, "%.2f GB Free", freeGb);
             } catch (Exception ignored) {
             }
             final long finalStars = stars;
+            final int finalSessions = savedSessions;
+            final int finalCandidates = candidates;
             final boolean finalDb = dbOk;
             final String finalFree = freeStr;
-            Platform.runLater(() -> dashboardView.updateLiveCosmosTelemetry(finalStars, 6470, finalFree, finalDb));
-        }, "cosmos-dashboard-telemetry").start();
+            final List<String> finalRecent = recentItems;
+            Platform.runLater(() -> {
+                dashboardView.updateLiveCosmosTelemetry(finalStars, 6470, finalFree + " (25 GiB Ceiling)", finalDb);
+                if (nexusHomeView != null) {
+                    nexusHomeView.updateLiveTelemetry(finalStars, 6470, finalSessions, finalCandidates, finalFree, finalDb, finalRecent);
+                }
+            });
+        }, "astra-nexus-telemetry").start();
     }
 
     private void showCinematicStartupOverlay(StackPane centerHost, boolean holdForCapture) {

@@ -133,14 +133,15 @@ public class ResultsExportView extends VBox {
         FlowPane btnFlow = new FlowPane(10, 10,
                 expPdf, expPrepCsv, expBlsJson, expBlsCsv, expCharJson, expCharCsv, expVetJson, expResCsv);
 
-        VBox exportCard = AstraComponents.sectionCard("Provenance-Tagged Scientific Exports", summaryLbl, btnFlow);
+        VBox summaryCard = AstraComponents.featuredCard("Scientific Analysis Summary & Provenance", summaryLbl);
+        VBox exportCard = AstraComponents.sectionCard("Export Formats (CSV, JSON & Branded Scientific PDF)", btnFlow);
 
         exportLogArea.setEditable(false);
-        VBox logCard = AstraComponents.sectionCard("Export Audit Log", exportLogArea);
-        VBox.setVgrow(exportLogArea, Priority.ALWAYS);
-        VBox.setVgrow(logCard, Priority.ALWAYS);
+        exportLogArea.setPrefRowCount(6);
+        TitledPane logPane = new TitledPane("Export Audit Log (Click to Expand)", exportLogArea);
+        logPane.setExpanded(false);
 
-        getChildren().addAll(exportCard, logCard);
+        getChildren().addAll(summaryCard, exportCard, logPane);
         state.addListener(this::refresh);
     }
 

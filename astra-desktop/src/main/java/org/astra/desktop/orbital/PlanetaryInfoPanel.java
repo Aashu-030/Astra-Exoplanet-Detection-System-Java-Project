@@ -45,41 +45,51 @@ public class PlanetaryInfoPanel extends VBox {
     public PlanetaryInfoPanel() {
         setSpacing(10);
         setPadding(new Insets(12));
-        setStyle("-fx-background-color: rgba(12,18,36,0.92); -fx-background-radius: 10; "
-                + "-fx-border-color: rgba(88,180,255,0.22); -fx-border-radius: 10;");
-        setPrefWidth(316);
-        setMinWidth(240);
-        setMaxWidth(360);
+        setStyle("-fx-background-color: #090B12; -fx-background-radius: 10; "
+                + "-fx-border-color: #1C2230; -fx-border-radius: 10;");
+        setPrefWidth(342);
+        setMinWidth(270);
+        setMaxWidth(390);
 
         headerTitle.setStyle("-fx-text-fill: #f1f5f9; -fx-font-size: 15px; -fx-font-weight: bold;");
         provenanceBadge.setStyle("-fx-background-color: rgba(56,189,248,0.16); -fx-text-fill: #7dd3fc; "
                 + "-fx-font-size: 11px; -fx-padding: 3 8; -fx-background-radius: 5;");
 
-        radiusUnitBox.getItems().setAll("R⊕ (Earth)", "R♃ (Jupiter)", "km");
-        radiusUnitBox.setValue("R⊕ (Earth)");
-        massUnitBox.getItems().setAll("M⊕ (Earth)", "M♃ (Jupiter)");
-        massUnitBox.setValue("M⊕ (Earth)");
+        radiusUnitBox.getItems().setAll("R⊕", "R♃", "km");
+        radiusUnitBox.setValue("R⊕");
+        radiusUnitBox.setTooltip(new Tooltip("Planet radius unit (Earth radii, Jupiter radii, or kilometers)"));
+        massUnitBox.getItems().setAll("M⊕", "M♃");
+        massUnitBox.setValue("M⊕");
+        massUnitBox.setTooltip(new Tooltip("Planet mass unit (Earth masses or Jupiter masses)"));
         distUnitBox.getItems().setAll("pc", "ly");
         distUnitBox.setValue("pc");
+        distUnitBox.setTooltip(new Tooltip("Distance unit (parsecs or light-years)"));
         tempUnitBox.getItems().setAll("K", "°C");
         tempUnitBox.setValue("K");
+        tempUnitBox.setTooltip(new Tooltip("Temperature unit (Kelvin or Celsius)"));
 
         for (ComboBox<String> cb : new ComboBox[]{radiusUnitBox, massUnitBox, distUnitBox, tempUnitBox}) {
             cb.setOnAction(e -> refreshMetrics());
-            cb.setMaxWidth(Double.MAX_VALUE);
+            cb.setMinWidth(68);
+            cb.setPrefWidth(82);
+            HBox.setHgrow(cb, Priority.ALWAYS);
         }
 
-        HBox unitsRow1 = new HBox(6, new Label("R:"), radiusUnitBox, new Label("M:"), massUnitBox);
-        HBox unitsRow2 = new HBox(6, new Label("D:"), distUnitBox, new Label("T:"), tempUnitBox);
+        Label rLbl = unitLbl("Radius:");
+        Label mLbl = unitLbl("Mass:");
+        Label dLbl = unitLbl("Dist:");
+        Label tLbl = unitLbl("Temp:");
+        HBox unitsRow1 = new HBox(6, rLbl, radiusUnitBox, mLbl, massUnitBox);
+        HBox unitsRow2 = new HBox(6, dLbl, distUnitBox, tLbl, tempUnitBox);
         unitsRow1.setAlignment(Pos.CENTER_LEFT);
         unitsRow2.setAlignment(Pos.CENTER_LEFT);
 
         metricsGrid.setHgap(8);
         metricsGrid.setVgap(6);
-        ColumnConstraints c0 = new ColumnConstraints(96, 102, 115);
-        ColumnConstraints c1 = new ColumnConstraints(120, 150, Double.MAX_VALUE);
+        ColumnConstraints c0 = new ColumnConstraints(92, 102, 118);
+        ColumnConstraints c1 = new ColumnConstraints(124, 152, Double.MAX_VALUE);
         c1.setHgrow(Priority.ALWAYS);
-        ColumnConstraints c2 = new ColumnConstraints(58, 64, 80);
+        ColumnConstraints c2 = new ColumnConstraints(66, 74, 88);
         metricsGrid.getColumnConstraints().addAll(c0, c1, c2);
 
         noteLabel.setWrapText(true);
@@ -203,9 +213,11 @@ public class PlanetaryInfoPanel extends VBox {
         Label v = new Label(value);
         v.setStyle("-fx-text-fill: #f1f5f9; -fx-font-size: 12px; -fx-font-weight: bold;");
         v.setWrapText(true);
+        v.setTooltip(new Tooltip(value));
 
         Label p = new Label(prov);
-        p.setStyle("-fx-text-fill: #64748b; -fx-font-size: 10px;");
+        p.setStyle("-fx-text-fill: #8E9BAE; -fx-font-size: 10px;");
+        p.setTooltip(new Tooltip(prov));
 
         metricsGrid.add(k, 0, row);
         metricsGrid.add(v, 1, row);
@@ -213,12 +225,19 @@ public class PlanetaryInfoPanel extends VBox {
         return row + 1;
     }
 
+    private static Label unitLbl(String text) {
+        Label l = new Label(text);
+        l.setMinWidth(Region.USE_PREF_SIZE);
+        l.setStyle("-fx-text-fill: #94A3B8; -fx-font-size: 11px; -fx-font-weight: 600;");
+        return l;
+    }
+
     private String formatRadius(double re, double err) {
         if (!Double.isFinite(re)) {
             return "Unavailable";
         }
         String u = radiusUnitBox.getValue();
-        if ("R♃ (Jupiter)".equals(u)) {
+        if (u != null && u.startsWith("R♃")) {
             return formatVal(re / JUPITER_RADIUS_EARTH, Double.isFinite(err) ? err / JUPITER_RADIUS_EARTH : Double.NaN, " R♃");
         }
         if ("km".equals(u)) {
@@ -231,7 +250,8 @@ public class PlanetaryInfoPanel extends VBox {
         if (!Double.isFinite(me)) {
             return "Unavailable";
         }
-        if ("M♃ (Jupiter)".equals(massUnitBox.getValue())) {
+        String u = massUnitBox.getValue();
+        if (u != null && u.startsWith("M♃")) {
             return formatVal(me / JUPITER_MASS_EARTH, Double.isFinite(err) ? err / JUPITER_MASS_EARTH : Double.NaN, " M♃");
         }
         return formatVal(me, err, " M⊕");

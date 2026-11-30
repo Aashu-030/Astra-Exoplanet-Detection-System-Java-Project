@@ -44,8 +44,8 @@ class OrbitalPhase6DTest {
         assertSame(t1, t2);
         assertTrue(ProceduralPlanetRenderer.getCachedBytes() > 0);
         assertTrue(ProceduralPlanetRenderer.getCachedBytes() <= ProceduralPlanetRenderer.MAX_CACHE_BYTES);
-        assertEquals(256, (int) t1.diffuseMap().getWidth());
-        assertEquals(128, (int) t1.diffuseMap().getHeight());
+        assertEquals(512, (int) t1.diffuseMap().getWidth());
+        assertEquals(256, (int) t1.diffuseMap().getHeight());
     }
 
     @Test

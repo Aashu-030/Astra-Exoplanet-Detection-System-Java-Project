@@ -1,6 +1,18 @@
 # Implementation Progress & Status
 
-## Milestone Status: Phase 1–6F ELYSIAN Completed
+## Milestone Status: Phase 1–6G AETHER Completed
+
+### Phase 6G: AETHER — Flagship NEXUS Homepage, Planetary Graphics Engine & Scientific Visualization [COMPLETED]
+1. **True NEXUS Homepage & Context-Aware Shell (`NexusHomeView`, `AstraDesktopApp`, `AstraVersion`)**:
+   - Built dedicated `NEXUS Home` landing page with large `ELYSIAN SIGNATURE` wordmark, universal astronomical search, 5 live PostgreSQL/SSD metric cards, 8 original procedural workspace cards, and recent persisted activity.
+   - Organized sidebar into 5 logical categories with larger `162px` wordmark and centralized `ASTRA v1.0.0 • AETHER` version badge.
+   - Made the 7-stage transit pipeline stepper and transit actions context-aware (visible only inside `SCIENTIFIC ANALYSIS`).
+2. **ORBITAL Advanced Procedural Planetary Graphics (`ProceduralPlanetRenderer`, `OrbitalPlanetView3D`, `PlanetaryInfoPanel`)**:
+   - Upgraded presets to `LOW 512px/64div`, `MEDIUM 1024px/128div`, `HIGH 2048px/160div` with true tangent-space RGB normal maps, cratered rocky/lava terrain, temperate cloud shells, turbulent gas-giant vortices, realistic side-angled terminator lighting, and fixed unit dropdown truncation.
+3. **Table Readability, OBSERVATORY Layout, SPECTRA Error Bars, Transit Scatter & HORIZON Budgets**:
+   - Fixed `.table-cell` high-contrast CSS (`astra-dark.css`), reconstructed `ObservatoryWorkspaceView` master-detail `SplitPane`, built `Canvas` `±1σ` error-bar plotter with honest provenance badges in `SpectraWorkspaceView`, fixed zigzag phase-folded & polygonal BLS peak plots in `TransitDetectionView`, unified `9.00 GiB` DB / `25.00 GiB` ceiling budgets in `PrecisionIntelligenceView`, and added root `C:\astra\launch-astra.cmd`.
+
+---
 
 ### Phase 6F: ELYSIAN — Brand Identity, Midnight Black Design System & Responsive 3D Engine [COMPLETED]
 1. **Responsive 3D Viewport Engine (`astra-desktop`)**:

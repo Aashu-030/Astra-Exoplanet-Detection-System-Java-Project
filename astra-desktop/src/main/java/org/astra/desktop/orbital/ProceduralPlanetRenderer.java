@@ -18,9 +18,9 @@ import java.util.Map;
 public final class ProceduralPlanetRenderer {
 
     public enum GraphicsPreset {
-        LOW(256, 128, 36),
-        MEDIUM(512, 256, 64),
-        HIGH(1024, 512, 96);
+        LOW(512, 256, 64),
+        MEDIUM(1024, 512, 128),
+        HIGH(2048, 1024, 160);
 
         private final int width;
         private final int height;
@@ -50,9 +50,11 @@ public final class ProceduralPlanetRenderer {
             WritableImage bumpMap,
             WritableImage specularMap,
             WritableImage selfIlluminationMap,
+            WritableImage cloudMap,
             Color atmosphereColor,
             boolean hasRings,
-            long estimatedBytes
+            long estimatedBytes,
+            long generationMs
     ) {}
 
     /** Hard cap of 250 MB for ORBITAL procedural texture cache per Phase 6D resource policy. */
@@ -86,6 +88,7 @@ public final class ProceduralPlanetRenderer {
             }
         }
 
+        long t0 = System.nanoTime();
         int w = preset.width();
         int h = preset.height();
         long seed = planet.seed();
@@ -96,16 +99,36 @@ public final class ProceduralPlanetRenderer {
         WritableImage bump = new WritableImage(w, h);
         WritableImage spec = new WritableImage(w, h);
         WritableImage emissive = new WritableImage(w, h);
+        boolean hasCloudShell = cls == OrbitalPlanetModel.PlanetClass.ROCKY_TERRESTRIAL && teq >= 220.0 && teq <= 340.0
+                || cls == OrbitalPlanetModel.PlanetClass.SUB_NEPTUNE
+                || cls == OrbitalPlanetModel.PlanetClass.NEPTUNE_LIKE;
+        WritableImage clouds = hasCloudShell ? new WritableImage(w, h) : null;
 
         PixelWriter dw = diffuse.getPixelWriter();
         PixelWriter bw = bump.getPixelWriter();
         PixelWriter sw = spec.getPixelWriter();
         PixelWriter ew = emissive.getPixelWriter();
+        PixelWriter cw = clouds != null ? clouds.getPixelWriter() : null;
 
-        boolean isGiant = cls == OrbitalPlanetModel.PlanetClass.GAS_GIANT
-                || cls == OrbitalPlanetModel.PlanetClass.HOT_GIANT
-                || cls == OrbitalPlanetModel.PlanetClass.NEPTUNE_LIKE
-                || cls == OrbitalPlanetModel.PlanetClass.SUB_NEPTUNE;
+        double[] heightField = new double[w * h];
+        double bumpStrength = switch (cls) {
+            case ROCKY_TERRESTRIAL, SUPER_EARTH, LAVA_WORLD -> 4.2;
+            case GAS_GIANT, HOT_GIANT -> 1.4;
+            default -> 1.6;
+        };
+
+        // Precompute deterministic crater centers for rocky worlds
+        int craterCount = (cls == OrbitalPlanetModel.PlanetClass.ROCKY_TERRESTRIAL || cls == OrbitalPlanetModel.PlanetClass.SUPER_EARTH) ? 18 : 0;
+        double[] cX = new double[craterCount], cY = new double[craterCount], cZ = new double[craterCount], cR = new double[craterCount];
+        java.util.Random crRng = new java.util.Random(seed ^ 0xCAFEBABEL);
+        for (int i = 0; i < craterCount; i++) {
+            double ct = crRng.nextDouble() * Math.PI * 2.0;
+            double cp = Math.acos(2.0 * crRng.nextDouble() - 1.0);
+            cX[i] = Math.sin(cp) * Math.cos(ct);
+            cY[i] = Math.cos(cp);
+            cZ[i] = Math.sin(cp) * Math.sin(ct);
+            cR[i] = 0.08 + crRng.nextDouble() * 0.22;
+        }
 
         for (int y = 0; y < h; y++) {
             double v = (y + 0.5) / h;
@@ -120,161 +143,227 @@ public final class ProceduralPlanetRenderer {
                 double ny = sinLat;
                 double nz = cosLat * Math.sin(lon);
 
-                double n1 = fbm(nx * 2.4, ny * 2.4, nz * 2.4, seed, 4);
-                double n2 = fbm(nx * 6.5 + 3.1, ny * 6.5 - 1.7, nz * 6.5 + 5.2, seed ^ 0x9E3779B97F4A7C15L, 3);
+                double n1 = fbm(nx * 2.6, ny * 2.6, nz * 2.6, seed, 5);
+                double n2 = fbm(nx * 7.2 + 3.1, ny * 7.2 - 1.7, nz * 7.2 + 5.2, seed ^ 0x9E3779B97F4A7C15L, 4);
+                double n3 = fbm(nx * 16.0 - 2.4, ny * 16.0 + 4.3, nz * 16.0 - 1.1, seed ^ 0x6C62272E07BB0142L, 3);
 
                 Color dCol;
                 double heightVal;
                 double specVal;
                 Color eCol = Color.BLACK;
+                Color cCol = Color.TRANSPARENT;
 
                 switch (cls) {
                     case LAVA_WORLD -> {
                         double ridge = 1.0 - Math.abs(n2 * 2.0 - 1.0);
-                        double fissure = Math.pow(Math.max(0.0, ridge), 4.0);
-                        double crust = clamp01(n1 * 0.7 + 0.25);
-                        if (fissure > 0.42) {
-                            double glow = clamp01((fissure - 0.42) / 0.58);
-                            dCol = lerp(Color.rgb(60, 18, 8), Color.rgb(255, 175, 45), glow);
-                            eCol = lerp(Color.rgb(120, 20, 0), Color.rgb(255, 140, 20), glow);
-                            heightVal = 0.25;
-                            specVal = 0.08;
+                        double fissure = Math.pow(Math.max(0.0, ridge), 4.8);
+                        double crust = clamp01(n1 * 0.65 + n3 * 0.25 + 0.15);
+                        if (fissure > 0.44) {
+                            double glow = clamp01((fissure - 0.44) / 0.56);
+                            dCol = lerp(Color.rgb(52, 16, 8), Color.rgb(235, 130, 32), glow);
+                            eCol = lerp(Color.rgb(95, 16, 0), Color.rgb(255, 128, 18), glow);
+                            heightVal = 0.20;
+                            specVal = 0.03;
                         } else {
-                            dCol = lerp(Color.rgb(24, 22, 26), Color.rgb(66, 54, 50), crust);
-                            heightVal = 0.45 + 0.45 * crust;
-                            specVal = 0.14;
+                            dCol = lerp(Color.rgb(22, 20, 24), Color.rgb(64, 52, 48), crust);
+                            heightVal = 0.42 + 0.50 * crust;
+                            specVal = 0.04;
                         }
                     }
                     case ROCKY_TERRESTRIAL -> {
                         boolean temperate = teq >= 220.0 && teq <= 340.0;
                         boolean icy = teq < 220.0;
-                        double warp = fbm(nx * 1.8 + 7.1, ny * 1.8, nz * 1.8 - 2.3, seed ^ 0x517cc1b727220a95L, 3);
-                        double elev = clamp01(0.50 * n1 + 0.35 * n2 + 0.15 * warp);
+                        double warp = fbm(nx * 2.1 + 7.1, ny * 2.1, nz * 2.1 - 2.3, seed ^ 0x517cc1b727220a95L, 3);
+                        double elev = clamp01(0.48 * n1 + 0.32 * n2 + 0.12 * n3 + 0.08 * warp);
+                        double craterDelta = 0.0;
+                        if (!temperate) {
+                            for (int ci = 0; ci < craterCount; ci++) {
+                                double dot = nx * cX[ci] + ny * cY[ci] + nz * cZ[ci];
+                                double ang = Math.acos(Math.max(-1.0, Math.min(1.0, dot)));
+                                double rNorm = ang / cR[ci];
+                                if (rNorm < 1.25) {
+                                    if (rNorm < 0.85) {
+                                        craterDelta -= 0.16 * (1.0 - rNorm * rNorm);
+                                    } else {
+                                        double rim = 1.0 - Math.abs(rNorm - 1.0) / 0.25;
+                                        craterDelta += 0.09 * Math.max(0.0, rim);
+                                    }
+                                }
+                            }
+                        }
                         if (icy) {
-                            dCol = lerp(Color.rgb(120, 152, 186), Color.rgb(228, 240, 250), elev);
-                            heightVal = 0.32 + 0.58 * elev;
-                            specVal = elev < 0.42 ? 0.58 : 0.20;
+                            double crack = Math.pow(1.0 - Math.abs(n3 * 2.0 - 1.0), 5.0);
+                            dCol = lerp(Color.rgb(98, 126, 158), Color.rgb(206, 222, 236), clamp01(elev + craterDelta));
+                            dCol = lerp(dCol, Color.rgb(58, 78, 108), crack * 0.45);
+                            heightVal = clamp01(0.32 + 0.58 * elev + craterDelta - crack * 0.2);
+                            specVal = elev < 0.40 ? 0.22 : 0.06;
                         } else if (temperate) {
-                            double seaLevel = 0.49;
-                            double polar = Math.abs(sinLat) + (n2 - 0.5) * 0.12;
+                            double seaLevel = 0.50;
+                            double polar = Math.abs(sinLat) + (n2 - 0.5) * 0.14;
                             double iceBlend = clamp01((polar - 0.78) / 0.10);
                             Color baseCol;
                             if (elev < seaLevel) {
                                 double depth = elev / seaLevel;
-                                baseCol = depth < 0.78
-                                        ? lerp(Color.rgb(8, 32, 78), Color.rgb(22, 82, 142), depth / 0.78)
-                                        : lerp(Color.rgb(22, 82, 142), Color.rgb(46, 134, 178), (depth - 0.78) / 0.22);
+                                baseCol = depth < 0.80
+                                        ? lerp(Color.rgb(10, 28, 64), Color.rgb(20, 64, 112), depth / 0.80)
+                                        : lerp(Color.rgb(20, 64, 112), Color.rgb(38, 104, 142), (depth - 0.80) / 0.20);
                                 heightVal = 0.22;
-                                specVal = 0.82;
+                                specVal = 0.28;
                             } else {
                                 double land = (elev - seaLevel) / (1.0 - seaLevel);
-                                double aridLat = Math.exp(-Math.pow((Math.abs(sinLat) - 0.30) / 0.18, 2.0));
-                                Color lush = lerp(Color.rgb(38, 96, 56), Color.rgb(72, 128, 66), clamp01(n2));
-                                Color desert = Color.rgb(174, 144, 96);
-                                Color veg = lerp(lush, desert, aridLat * 0.55);
-                                baseCol = land < 0.42 ? veg
-                                        : land < 0.75 ? lerp(veg, Color.rgb(122, 104, 84), (land - 0.42) / 0.33)
-                                        : lerp(Color.rgb(122, 104, 84), Color.rgb(212, 214, 218), (land - 0.75) / 0.25);
-                                heightVal = 0.34 + 0.66 * land;
-                                specVal = 0.08;
+                                double aridLat = Math.exp(-Math.pow((Math.abs(sinLat) - 0.28) / 0.18, 2.0));
+                                Color biome = lerp(Color.rgb(42, 82, 52), Color.rgb(148, 124, 86), clamp01(aridLat * 0.65 + (n3 - 0.5) * 0.3));
+                                baseCol = land < 0.45 ? biome
+                                        : land < 0.78 ? lerp(biome, Color.rgb(104, 90, 76), (land - 0.45) / 0.33)
+                                        : lerp(Color.rgb(104, 90, 76), Color.rgb(198, 202, 208), (land - 0.78) / 0.22);
+                                heightVal = 0.34 + 0.64 * land;
+                                specVal = 0.03;
                             }
-                            dCol = lerp(baseCol, Color.rgb(236, 244, 252), iceBlend);
-                            heightVal = heightVal * (1.0 - iceBlend) + 0.65 * iceBlend;
-                            specVal = specVal * (1.0 - iceBlend) + 0.28 * iceBlend;
+                            dCol = lerp(baseCol, Color.rgb(218, 228, 238), iceBlend);
+                            heightVal = heightVal * (1.0 - iceBlend) + 0.62 * iceBlend;
+                            specVal = specVal * (1.0 - iceBlend) + 0.12 * iceBlend;
+                            double cloudN = fbm(nx * 4.5 + 1.2, ny * 4.5 - 2.0, nz * 4.5 + 3.4, seed ^ 0x123456789ABCDEFL, 4);
+                            double cloudAlpha = clamp01((cloudN - 0.52) / 0.30) * 0.62;
+                            cCol = Color.rgb(236, 242, 250, cloudAlpha);
                         } else {
-                            // Arid / Mars-like / cratered rocky world
-                            double crater = Math.abs(Math.sin(n2 * 18.0)) * 0.12;
-                            dCol = lerp(Color.rgb(82, 46, 36), Color.rgb(206, 138, 94), clamp01(elev + crater));
-                            heightVal = 0.28 + 0.70 * clamp01(elev + crater);
-                            specVal = 0.08;
+                            double finalElev = clamp01(elev + craterDelta);
+                            Color basalt = Color.rgb(72, 46, 38);
+                            Color regolith = Color.rgb(168, 114, 82);
+                            Color highlands = Color.rgb(198, 152, 118);
+                            dCol = finalElev < 0.55
+                                    ? lerp(basalt, regolith, finalElev / 0.55)
+                                    : lerp(regolith, highlands, (finalElev - 0.55) / 0.45);
+                            heightVal = clamp01(0.24 + 0.72 * finalElev);
+                            specVal = 0.03;
                         }
                     }
                     case SUPER_EARTH -> {
-                        double elev = clamp01(0.5 * n1 + 0.5 * n2);
-                        Color base = teq > 600.0
-                                ? lerp(Color.rgb(88, 52, 44), Color.rgb(185, 125, 86), elev)
-                                : lerp(Color.rgb(42, 64, 96), Color.rgb(142, 154, 164), elev);
-                        dCol = base;
-                        heightVal = 0.35 + 0.6 * elev;
-                        specVal = teq < 450.0 && elev < 0.38 ? 0.5 : 0.14;
+                        double elev = clamp01(0.48 * n1 + 0.34 * n2 + 0.18 * n3);
+                        double craterDelta = 0.0;
+                        for (int ci = 0; ci < craterCount; ci++) {
+                            double dot = nx * cX[ci] + ny * cY[ci] + nz * cZ[ci];
+                            double ang = Math.acos(Math.max(-1.0, Math.min(1.0, dot)));
+                            double rNorm = ang / cR[ci];
+                            if (rNorm < 1.15) craterDelta -= 0.10 * (1.0 - rNorm / 1.15);
+                        }
+                        double fe = clamp01(elev + craterDelta);
+                        dCol = teq > 600.0
+                                ? lerp(Color.rgb(74, 44, 38), Color.rgb(168, 108, 76), fe)
+                                : lerp(Color.rgb(44, 62, 84), Color.rgb(138, 146, 156), fe);
+                        heightVal = 0.30 + 0.64 * fe;
+                        specVal = 0.04;
                     }
                     case SUB_NEPTUNE -> {
-                        double band = 0.5 + 0.5 * Math.sin(lat * 9.0 + n1 * 3.2);
-                        double swirl = clamp01(0.65 * band + 0.35 * n2);
-                        dCol = lerp(Color.rgb(24, 92, 138), Color.rgb(112, 206, 224), swirl);
-                        heightVal = 0.45 + 0.12 * swirl;
-                        specVal = 0.35;
+                        double turb = fbm(nx * 5.2 + n1 * 1.4, ny * 8.0, nz * 5.2 - n2 * 1.2, seed ^ 0x3333333333333333L, 4);
+                        double band = 0.5 + 0.5 * Math.sin(lat * 11.0 + n1 * 2.6 + turb * 1.2);
+                        double fine = 0.5 + 0.5 * Math.sin(lat * 26.0 - turb * 1.8);
+                        double mix = clamp01(0.55 * band + 0.25 * fine + 0.20 * turb);
+                        Color deep = Color.rgb(24, 62, 104);
+                        Color mid = Color.rgb(52, 118, 152);
+                        Color high = Color.rgb(126, 184, 204);
+                        dCol = mix < 0.5 ? lerp(deep, mid, mix * 2.0) : lerp(mid, high, (mix - 0.5) * 2.0);
+                        heightVal = 0.45 + 0.16 * mix;
+                        specVal = 0.06;
+                        double haze = clamp01((turb - 0.48) / 0.38) * 0.28;
+                        cCol = Color.rgb(196, 228, 244, haze);
                     }
                     case NEPTUNE_LIKE -> {
-                        double band = 0.5 + 0.5 * Math.sin(lat * 12.0 + n1 * 2.5);
-                        double streak = clamp01(0.7 * band + 0.3 * n2);
-                        dCol = lerp(Color.rgb(22, 62, 168), Color.rgb(98, 178, 245), streak);
-                        heightVal = 0.48 + 0.1 * streak;
-                        specVal = 0.38;
+                        double turb = fbm(nx * 5.0 + n1 * 1.3, ny * 9.0, nz * 5.0 + n2 * 1.3, seed ^ 0x4444444444444444L, 4);
+                        double band = 0.5 + 0.5 * Math.sin(lat * 14.0 + n1 * 2.4 + turb * 1.1);
+                        double darkSpot = Math.exp(-(Math.pow((lat + 0.28) * 3.8, 2) + Math.pow((lon - 2.6) * 2.2, 2)));
+                        double mix = clamp01(0.60 * band + 0.40 * turb);
+                        Color deep = Color.rgb(22, 48, 118);
+                        Color mid = Color.rgb(44, 92, 172);
+                        Color streak = Color.rgb(138, 186, 228);
+                        dCol = mix < 0.65 ? lerp(deep, mid, mix / 0.65) : lerp(mid, streak, (mix - 0.65) / 0.35);
+                        dCol = lerp(dCol, Color.rgb(16, 30, 82), darkSpot * 0.65);
+                        heightVal = 0.46 + 0.14 * mix;
+                        specVal = 0.06;
+                        double methaneStreak = clamp01((n3 - 0.62) / 0.28) * 0.35;
+                        cCol = Color.rgb(212, 232, 250, methaneStreak);
                     }
                     case GAS_GIANT -> {
-                        double warp = n1 * 3.1 + n2 * 1.1;
-                        double band = 0.5 + 0.5 * Math.sin(lat * 18.0 + warp);
-                        double fineBand = 0.5 + 0.5 * Math.sin(lat * 38.0 - warp * 0.6);
-                        double vortexDist = Math.hypot((lat + 0.32) * 3.2, (lon - 2.2) * 1.5);
-                        double storm = Math.exp(-vortexDist * vortexDist * 2.2);
-                        double zone = clamp01(0.62 * band + 0.22 * fineBand + 0.16 * n2);
-                        Color c1 = Color.rgb(124, 84, 58);
-                        Color c2 = Color.rgb(228, 204, 172);
-                        Color c3 = Color.rgb(182, 132, 90);
-                        Color banded = zone < 0.5 ? lerp(c1, c2, zone * 2.0) : lerp(c2, c3, (zone - 0.5) * 2.0);
-                        dCol = lerp(banded, Color.rgb(208, 112, 74), storm * 0.75);
-                        heightVal = 0.45 + 0.10 * zone + 0.06 * storm;
-                        specVal = 0.22;
+                        double warp = n1 * 2.8 + n2 * 1.3 + n3 * 0.45;
+                        double band = 0.5 + 0.5 * Math.sin(lat * 20.0 + warp);
+                        double fineBand = 0.5 + 0.5 * Math.sin(lat * 44.0 - warp * 0.7);
+                        double vortexDist = Math.hypot((lat + 0.32) * 3.4, (lon - 2.2) * 1.7);
+                        double storm = Math.exp(-vortexDist * vortexDist * 2.5);
+                        double stormSwirl = 0.5 + 0.5 * Math.sin(vortexDist * 14.0 + n2 * 3.0);
+                        double zone = clamp01(0.56 * band + 0.24 * fineBand + 0.20 * n2);
+                        Color belt = Color.rgb(112, 74, 52);
+                        Color cream = Color.rgb(214, 192, 162);
+                        Color ochre = Color.rgb(168, 122, 82);
+                        Color banded = zone < 0.5 ? lerp(belt, cream, zone * 2.0) : lerp(cream, ochre, (zone - 0.5) * 2.0);
+                        dCol = lerp(banded, lerp(Color.rgb(176, 84, 54), Color.rgb(220, 146, 102), stormSwirl), storm * 0.80);
+                        heightVal = 0.44 + 0.14 * zone + 0.10 * storm;
+                        specVal = 0.05;
                     }
                     case HOT_GIANT -> {
-                        double warp = n1 * 3.4 + n2 * 1.1;
-                        double band = 0.5 + 0.5 * Math.sin(lat * 14.0 + warp);
+                        double warp = n1 * 3.2 + n2 * 1.4;
+                        double band = 0.5 + 0.5 * Math.sin(lat * 16.0 + warp);
                         double hotSpot = Math.max(0.0, nx);
-                        Color night = lerp(Color.rgb(24, 18, 42), Color.rgb(94, 34, 58), band);
-                        Color day = lerp(Color.rgb(185, 68, 28), Color.rgb(255, 168, 76), clamp01(band * 0.6 + n2 * 0.4));
-                        dCol = lerp(night, day, Math.pow(hotSpot, 1.3));
-                        double glow = Math.pow(hotSpot, 2.2) * (0.4 + 0.6 * band);
-                        eCol = Color.color(clamp01(glow * 0.85), clamp01(glow * 0.28), clamp01(glow * 0.06));
-                        heightVal = 0.47 + 0.08 * band;
-                        specVal = 0.18;
+                        Color night = lerp(Color.rgb(22, 18, 36), Color.rgb(82, 34, 52), band);
+                        Color day = lerp(Color.rgb(164, 64, 28), Color.rgb(232, 148, 68), clamp01(band * 0.6 + n2 * 0.4));
+                        dCol = lerp(night, day, Math.pow(hotSpot, 1.35));
+                        double glow = Math.pow(hotSpot, 2.4) * (0.35 + 0.65 * band);
+                        eCol = Color.color(clamp01(glow * 0.72), clamp01(glow * 0.22), clamp01(glow * 0.05));
+                        heightVal = 0.46 + 0.10 * band;
+                        specVal = 0.04;
                     }
                     default -> {
-                        double grid = (Math.abs(Math.sin(lat * 12.0)) < 0.04 || Math.abs(Math.sin(lon * 12.0)) < 0.04) ? 0.25 : 0.0;
-                        double shade = clamp01(0.4 + 0.4 * n1 + grid);
-                        dCol = lerp(Color.rgb(54, 68, 92), Color.rgb(112, 134, 164), shade);
-                        heightVal = 0.5;
-                        specVal = 0.2;
+                        double shade = clamp01(0.35 + 0.45 * n1 + 0.20 * n2);
+                        dCol = lerp(Color.rgb(52, 64, 84), Color.rgb(106, 122, 146), shade);
+                        heightVal = 0.45 + 0.20 * shade;
+                        specVal = 0.05;
                     }
                 }
 
+                heightField[y * w + x] = heightVal;
                 dw.setColor(x, y, dCol);
-                int bGray = (int) Math.round(clamp01(heightVal) * 255.0);
-                bw.setColor(x, y, Color.grayRgb(bGray));
                 int sGray = (int) Math.round(clamp01(specVal) * 255.0);
                 sw.setColor(x, y, Color.grayRgb(sGray));
                 ew.setColor(x, y, eCol);
+                if (cw != null) cw.setColor(x, y, cCol);
+            }
+        }
+
+        // Convert scalar heightfield into a true tangent-space RGB Normal Map for realistic JavaFX PhongMaterial bump shading
+        for (int y = 0; y < h; y++) {
+            int yUp = Math.max(0, y - 1);
+            int yDn = Math.min(h - 1, y + 1);
+            for (int x = 0; x < w; x++) {
+                int xL = (x - 1 + w) % w;
+                int xR = (x + 1) % w;
+                double dX = (heightField[y * w + xR] - heightField[y * w + xL]) * bumpStrength;
+                double dY = (heightField[yDn * w + x] - heightField[yUp * w + x]) * bumpStrength;
+                double invLen = 1.0 / Math.sqrt(dX * dX + dY * dY + 1.0);
+                double nxMap = (-dX * invLen) * 0.5 + 0.5;
+                double nyMap = (-dY * invLen) * 0.5 + 0.5;
+                double nzMap = (1.0 * invLen) * 0.5 + 0.5;
+                bw.setColor(x, y, Color.color(clamp01(nxMap), clamp01(nyMap), clamp01(nzMap)));
             }
         }
 
         Color atmo = switch (cls) {
-            case LAVA_WORLD -> Color.rgb(255, 110, 45, 0.11);
+            case LAVA_WORLD -> Color.rgb(255, 108, 44, 0.065);
             case ROCKY_TERRESTRIAL -> (teq >= 220 && teq <= 340)
-                    ? Color.rgb(88, 174, 255, 0.10)
-                    : Color.rgb(210, 152, 118, 0.06);
-            case SUPER_EARTH -> Color.rgb(120, 185, 240, 0.10);
-            case SUB_NEPTUNE, NEPTUNE_LIKE -> Color.rgb(80, 190, 255, 0.13);
-            case GAS_GIANT -> Color.rgb(235, 200, 160, 0.08);
-            case HOT_GIANT -> Color.rgb(255, 130, 70, 0.12);
-            default -> Color.rgb(120, 150, 200, 0.06);
+                    ? Color.rgb(96, 174, 245, 0.065)
+                    : Color.rgb(198, 146, 112, 0.035);
+            case SUPER_EARTH -> Color.rgb(120, 178, 228, 0.055);
+            case SUB_NEPTUNE, NEPTUNE_LIKE -> Color.rgb(88, 178, 238, 0.068);
+            case GAS_GIANT -> Color.rgb(222, 192, 152, 0.048);
+            case HOT_GIANT -> Color.rgb(244, 128, 68, 0.070);
+            default -> Color.rgb(120, 148, 188, 0.040);
         };
 
         boolean rings = cls == OrbitalPlanetModel.PlanetClass.GAS_GIANT
                 && (Math.abs(seed % 5) == 0)
                 && (!Double.isFinite(planet.orbitalPeriodDays()) || planet.orbitalPeriodDays() > 20.0);
 
-        long bytes = 4L * 4L * w * h; // 4 maps * 4 bytes/px
-        PlanetTextures result = new PlanetTextures(diffuse, bump, spec, emissive, atmo, rings, bytes);
+        long mapsCount = clouds != null ? 5L : 4L;
+        long bytes = mapsCount * 4L * w * h;
+        long genMs = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
+        PlanetTextures result = new PlanetTextures(diffuse, bump, spec, emissive, clouds, atmo, rings, bytes, genMs);
 
         synchronized (ProceduralPlanetRenderer.class) {
             while (currentCacheBytes + bytes > MAX_CACHE_BYTES && !CACHE.isEmpty()) {

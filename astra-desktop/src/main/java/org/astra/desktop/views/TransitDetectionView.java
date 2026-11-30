@@ -235,10 +235,26 @@ public class TransitDetectionView extends VBox {
         for (int i = 0; i < down[0].length; i++) s.getData().add(new XYChart.Data<>(down[0][i], down[1][i]));
 
         XYChart.Series<Number, Number> peaks = new XYChart.Series<>();
-        peaks.setName("Candidate Peaks");
-        for (BlsCandidate c : pgram.getCandidates()) peaks.getData().add(new XYChart.Data<>(c.periodDays(), c.sde()));
+        peaks.setName("Discrete Candidate Peaks");
+        for (BlsCandidate c : pgram.getCandidates()) {
+            XYChart.Data<Number, Number> d = new XYChart.Data<>(c.periodDays(), c.sde());
+            javafx.scene.shape.Circle marker = new javafx.scene.shape.Circle(5.0,
+                    c.rank() == 1 ? javafx.scene.paint.Color.web("#F5C76B") : javafx.scene.paint.Color.web("#FB923C"));
+            marker.setStroke(javafx.scene.paint.Color.web("#05070D"));
+            marker.setStrokeWidth(1.4);
+            Tooltip.install(marker, new Tooltip(String.format(Locale.US,
+                    "Rank #%d | P=%.5f d | SDE=%.2f | Depth=%.1f ppm | %s",
+                    c.rank(), c.periodDays(), c.sde(), c.transitDepthPpm(), c.harmonicRelation())));
+            d.setNode(marker);
+            peaks.getData().add(d);
+        }
         pgramChart.setCreateSymbols(false);
         pgramChart.getData().setAll(s, peaks);
+        javafx.application.Platform.runLater(() -> {
+            if (peaks.getNode() != null) {
+                peaks.getNode().setStyle("-fx-stroke: transparent;");
+            }
+        });
 
         updatingSelection = true;
         candidateTable.getItems().setAll(pgram.getCandidates());
@@ -251,19 +267,52 @@ public class TransitDetectionView extends VBox {
         if (cand != null) {
             LightCurve detLc = prep.getDetrendedLightCurve();
             List<PhaseFolder.FoldedPoint> folded = PhaseFolder.foldCentered(detLc, cand.periodDays(), cand.transitEpochBjd());
-            double[] ph = new double[folded.size()];
-            double[] fl = new double[folded.size()];
-            for (int i = 0; i < folded.size(); i++) {
-                ph[i] = folded.get(i).phaseDays() * 24.0;
-                fl[i] = folded.get(i).flux();
-            }
-            double[][] downFold = PhaseFolder.downsamplePeakPreserving(ph, fl, 2000);
-            XYChart.Series<Number, Number> obsS = new XYChart.Series<>();
-            obsS.setName(String.format(Locale.US, "Phase-Folded (P=%.5f d)", cand.periodDays()));
-            for (int i = 0; i < downFold[0].length; i++) obsS.getData().add(new XYChart.Data<>(downFold[0][i], downFold[1][i]));
-
             double halfDurH = 0.5 * cand.durationHours();
             double maxPh = Math.min(10.0, Math.max(3.5 * cand.durationHours(), 0.5 * cand.periodDays() * 24.0));
+
+            // Scatter series for individual phase-folded observations (NO zigzag connecting lines!)
+            XYChart.Series<Number, Number> obsS = new XYChart.Series<>();
+            obsS.setName(String.format(Locale.US, "Phase-Folded Observations (P=%.5f d)", cand.periodDays()));
+            int step = Math.max(1, folded.size() / 900);
+            for (int i = 0; i < folded.size(); i += step) {
+                double phH = folded.get(i).phaseDays() * 24.0;
+                if (phH >= -maxPh && phH <= maxPh) {
+                    XYChart.Data<Number, Number> pt = new XYChart.Data<>(phH, folded.get(i).flux());
+                    javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(2.0,
+                            javafx.scene.paint.Color.rgb(66, 232, 245, 0.55));
+                    pt.setNode(dot);
+                    obsS.getData().add(pt);
+                }
+            }
+
+            // Phase-binned averages (32 bins across [-maxPh, +maxPh])
+            int numBins = 32;
+            double[] binSum = new double[numBins];
+            int[] binCnt = new int[numBins];
+            double binW = (2.0 * maxPh) / numBins;
+            for (PhaseFolder.FoldedPoint fp : folded) {
+                double phH = fp.phaseDays() * 24.0;
+                if (phH >= -maxPh && phH < maxPh) {
+                    int bi = Math.min(numBins - 1, Math.max(0, (int) ((phH + maxPh) / binW)));
+                    binSum[bi] += fp.flux();
+                    binCnt[bi]++;
+                }
+            }
+            XYChart.Series<Number, Number> binnedS = new XYChart.Series<>();
+            binnedS.setName("Phase-Binned Mean");
+            for (int bi = 0; bi < numBins; bi++) {
+                if (binCnt[bi] > 0) {
+                    double cx = -maxPh + (bi + 0.5) * binW;
+                    double cy = binSum[bi] / binCnt[bi];
+                    XYChart.Data<Number, Number> bpt = new XYChart.Data<>(cx, cy);
+                    javafx.scene.shape.Circle bdot = new javafx.scene.shape.Circle(3.6,
+                            javafx.scene.paint.Color.web("#F5F7FA"));
+                    bdot.setStroke(javafx.scene.paint.Color.web("#05070D"));
+                    bpt.setNode(bdot);
+                    binnedS.getData().add(bpt);
+                }
+            }
+
             double h = cand.highLevelFlux(), l = cand.lowLevelFlux();
             XYChart.Series<Number, Number> boxS = new XYChart.Series<>();
             boxS.setName("BLS Box Model");
@@ -276,8 +325,12 @@ public class TransitDetectionView extends VBox {
             foldX.setLowerBound(-maxPh);
             foldX.setUpperBound(+maxPh);
             foldX.setTickUnit(Math.max(0.5, maxPh / 5.0));
-            foldChart.setCreateSymbols(state.isShowChartSymbols());
-            foldChart.getData().setAll(obsS, boxS);
+            foldChart.setCreateSymbols(false);
+            foldChart.getData().setAll(obsS, boxS, binnedS);
+            javafx.application.Platform.runLater(() -> {
+                if (obsS.getNode() != null) obsS.getNode().setStyle("-fx-stroke: transparent;");
+                if (binnedS.getNode() != null) binnedS.getNode().setStyle("-fx-stroke: transparent;");
+            });
 
             List<PhaseFolder.PredictedTransitEvent> events = PhaseFolder.inspectTransitEvents(
                     detLc, cand.periodDays(), cand.transitEpochBjd(), cand.durationHours(), h);

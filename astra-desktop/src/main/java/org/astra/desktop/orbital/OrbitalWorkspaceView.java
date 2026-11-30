@@ -558,4 +558,26 @@ public class OrbitalWorkspaceView extends BorderPane {
         }
         atmoDetailsArea.setText(sb.toString());
     }
+
+    public void selectPlanetByName(String query) {
+        if (query == null || query.isBlank()) return;
+        searchService.findExactPlanet(query).ifPresentOrElse(this::explorePlanet, () -> {
+            List<GlobalAstronomicalSearchService.SearchResultItem> matches = searchService.searchSync(query, 3);
+            for (var r : matches) {
+                if (r.planetModel() != null) {
+                    explorePlanet(r.planetModel());
+                    return;
+                }
+            }
+        });
+    }
+
+    public void setGraphicsPreset(ProceduralPlanetRenderer.GraphicsPreset preset) {
+        if (preset != null) {
+            planetView3D.setGraphicsPreset(preset);
+            if (activePlanet != null) {
+                planetView3D.setPlanet(activePlanet);
+            }
+        }
+    }
 }

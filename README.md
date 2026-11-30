@@ -52,15 +52,11 @@ cd astra-cli
 ```
 
 ### 4. Launch Desktop Application (JavaFX)
+From `C:\astra` in Windows Command Prompt (`cmd.exe`) or PowerShell:
 ```cmd
-scripts\launch-astra.cmd
+launch-astra.cmd
 ```
-Or directly via Maven:
-```cmd
-set JAVA_HOME=C:\Program Files\Java\jdk-27.0.1.0.3
-cd /d C:\astra
-.\mvnw.cmd javafx:run -pl astra-desktop
-```
+(Alternatively: `scripts\launch-astra.cmd` or `.\mvnw.cmd javafx:run -pl astra-desktop`.)
 Optional workspace launch flags: `--sky-vision`, `--planet-explorer`, `--survey-intelligence`, `--research-archive`, `--precision-intelligence`, `--orbital`, `--orbital-system`, `--orbital-transit`, `--orbital-compare`, `--orbital-atlas`, `--orbital-atmosphere`, `--observatory`, `--spectra`, `--transit-detection`, `--offline-demo`.
 
 ### 6. Standalone 50-Million-Star Ingestion (Phase 6E)

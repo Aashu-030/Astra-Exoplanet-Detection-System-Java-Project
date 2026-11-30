@@ -44,10 +44,15 @@ public final class PrecisionIntelligenceView extends ScrollPane {
     private final Label hardwareVal = kpiValue("...");
     private final Label mlModelVal = kpiValue("...");
     private final Label mlMetricsVal = kpiValue("...");
+    private final Label storageSummaryLbl = new Label("Additional Storage vs 25.0 GiB Hard Ceiling:");
+    private final Label dbBudgetSummaryLbl = new Label("PostgreSQL Database Footprint vs 9.00 GiB Authorized DB Budget:");
+    private final Label dbBreakdownLbl = new Label("Table / Index breakdown: querying PostgreSQL...");
+    private final Label ingestionProgressLbl = new Label("HORIZON 50M Target Milestone: querying live count...");
     private final Label statusLabel = new Label("Ready");
 
     private final ProgressBar storageBar = new ProgressBar(0.0);
     private final ProgressBar dbBudgetBar = new ProgressBar(0.0);
+    private final ProgressBar horizonProgressBar = new ProgressBar(0.0);
 
     private final TextField searchField = new TextField();
     private final Label pageLabel = new Label("Page 1");
@@ -66,22 +71,22 @@ public final class PrecisionIntelligenceView extends ScrollPane {
 
         VBox root = new VBox(16);
         root.setPadding(new Insets(20));
-        root.setStyle("-fx-background-color: #070B14;");
+        root.setStyle("-fx-background-color: #05070D;");
 
-        Label title = new Label("ASTRA HORIZON — PRECISION & DATASET INTELLIGENCE");
-        title.setStyle("-fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #E6F1FF;");
-        Label subtitle = new Label("Multi-Million-Star PostgreSQL Index  •  Hybrid BLS+TLS  •  25 GiB Quota Guard  •  ML Advisory & Bayesian MCMC");
-        subtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: #8EA4C8;");
+        Label title = new Label("ASTRA HORIZON — LARGE-SCALE CATALOG & STORAGE INTELLIGENCE");
+        title.setStyle("-fx-font-family: 'Space Grotesk', sans-serif; -fx-font-size: 19px; -fx-font-weight: bold; -fx-text-fill: #F5F7FA;");
+        Label subtitle = new Label("Deduplicated PostgreSQL Stellar Index  •  Centralized 25 GiB / 9 GiB Quota Policy  •  ML Advisory & Benchmark Telemetry");
+        subtitle.setStyle("-fx-font-size: 12px; -fx-text-fill: #8E9BAE;");
 
         HBox headerRow = new HBox(12);
         headerRow.setAlignment(Pos.CENTER_LEFT);
         VBox titleBox = new VBox(4, title, subtitle);
         HBox.setHgrow(titleBox, Priority.ALWAYS);
         Button refreshBtn = new Button("Refresh Live Telemetry");
-        refreshBtn.getStyleClass().add("nexus-primary-button");
+        refreshBtn.getStyleClass().add("btn-primary");
         refreshBtn.setOnAction(e -> refreshAll());
         Button evictBtn = new Button("Clean Temp & Check Quota");
-        evictBtn.getStyleClass().add("nexus-secondary-button");
+        evictBtn.getStyleClass().add("btn-secondary");
         evictBtn.setOnAction(e -> {
             int cleaned = quotaManager.cleanupTempFiles(0L);
             statusLabel.setText("Cleaned " + cleaned + " temp files. Quota verified.");
@@ -89,22 +94,31 @@ public final class PrecisionIntelligenceView extends ScrollPane {
         });
         headerRow.getChildren().addAll(titleBox, evictBtn, refreshBtn);
 
+        double dbBudgetGiB = StorageQuotaManager.DEFAULT_DB_BUDGET_BYTES / (1024.0 * 1024.0 * 1024.0);
+
         // KPI Row
         HBox kpiRow = new HBox(12,
-                kpiCard("INDEXED STELLAR SOURCES", totalStarsVal, "Deduplicated PostgreSQL"),
+                kpiCard("INDEXED STELLAR SOURCES", totalStarsVal, "Committed PostgreSQL rows"),
                 kpiCard("VERIFIED OBS / HOSTS", verifiedObsVal, "Kepler / K2 / TESS / EXO"),
-                kpiCard("POSTGRESQL DB FOOTPRINT", dbSizeVal, "Budget: 9.00 GiB max"),
-                kpiCard("SSD FREE RESERVE", freeSsdVal, "Min Reserve: 15.0 GiB"),
-                kpiCard("CPU / RAM / GPU STATUS", hardwareVal, "RTX 3050: CPU Fallback")
+                kpiCard("POSTGRESQL DB FOOTPRINT", dbSizeVal, String.format(Locale.US, "Authorized DB Budget: %.2f GiB", dbBudgetGiB)),
+                kpiCard("SSD FREE RESERVE", freeSsdVal, "Min Safety Reserve: 15.0 GiB"),
+                kpiCard("CPU / JVM HEAP / GPU", hardwareVal, "RTX 3050: CPU Fallback")
         );
 
         // Storage & ML Row
-        VBox storageBox = panelBox("STORAGE QUOTA & RESOURCE GUARD");
-        storageBar.setPrefWidth(360);
-        dbBudgetBar.setPrefWidth(360);
+        VBox storageBox = panelBox("STORAGE QUOTA & HORIZON INGESTION PROGRESS");
+        storageBar.setMaxWidth(Double.MAX_VALUE);
+        dbBudgetBar.setMaxWidth(Double.MAX_VALUE);
+        horizonProgressBar.setMaxWidth(Double.MAX_VALUE);
+        storageSummaryLbl.setStyle("-fx-text-fill: #CBD5E1; -fx-font-size: 12px;");
+        dbBudgetSummaryLbl.setStyle("-fx-text-fill: #CBD5E1; -fx-font-size: 12px;");
+        dbBreakdownLbl.setStyle("-fx-text-fill: #8E9BAE; -fx-font-family: 'JetBrains Mono', monospace; -fx-font-size: 11px;");
+        ingestionProgressLbl.setStyle("-fx-text-fill: #F5C76B; -fx-font-family: 'JetBrains Mono', monospace; -fx-font-size: 11.5px;");
         storageBox.getChildren().addAll(
-                new Label("Additional Storage vs 25 GiB Hard Ceiling:"), storageBar,
-                new Label("PostgreSQL Index vs 3 GiB Budget:"), dbBudgetBar
+                storageSummaryLbl, storageBar,
+                dbBudgetSummaryLbl, dbBudgetBar,
+                dbBreakdownLbl,
+                ingestionProgressLbl, horizonProgressBar
         );
 
         VBox mlBox = panelBox("KEPLER DR25 ML CANDIDATE VETTING");
@@ -154,14 +168,63 @@ public final class PrecisionIntelligenceView extends ScrollPane {
                 PrecisionRepository.MlModelRecord ml = repo.loadLatestMlModel();
                 List<PrecisionRepository.BenchmarkRunRecord> runs = repo.listRecentBenchmarkRuns(15);
                 StorageQuotaManager.StorageSnapshot snap = quotaManager.inspect(ov.dbSizeBytes());
+                long tableBytes = -1L;
+                long indexBytes = -1L;
+                int checkpoints = -1;
+                String lastCheckpointTime = "Unavailable";
+                try (var conn = dbConfig.openConnection()) {
+                    try (var ps = conn.prepareStatement("SELECT pg_table_size('stellar_sources'), pg_indexes_size('stellar_sources')");
+                         var rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            tableBytes = rs.getLong(1);
+                            indexBytes = rs.getLong(2);
+                        }
+                    }
+                    try (var ps = conn.prepareStatement("SELECT COUNT(*), COALESCE(MAX(updated_at)::text, 'N/A') FROM ingestion_checkpoints");
+                         var rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            checkpoints = rs.getInt(1);
+                            lastCheckpointTime = rs.getString(2);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                } catch (Exception ignored) {
+                }
+                final long fTableBytes = tableBytes;
+                final long fIndexBytes = indexBytes;
+                final int fCheckpoints = checkpoints;
+                final String fLastCp = lastCheckpointTime;
                 Platform.runLater(() -> {
+                    double dbGiB = ov.dbSizeBytes() / (1024.0 * 1024.0 * 1024.0);
+                    double dbBudgetGiB = StorageQuotaManager.DEFAULT_DB_BUDGET_BYTES / (1024.0 * 1024.0 * 1024.0);
+                    double addGiB = snap.additionalUsedBytes() / (1024.0 * 1024.0 * 1024.0);
+                    double hardGiB = snap.hardLimitBytes() / (1024.0 * 1024.0 * 1024.0);
                     totalStarsVal.setText(String.format(Locale.US, "%,d", ov.totalStellarSources()));
                     verifiedObsVal.setText(String.format(Locale.US, "%,d / %,d", ov.verifiedObservationCount(), ov.confirmedHostCount()));
-                    dbSizeVal.setText(String.format(Locale.US, "%.1f MB", ov.dbSizeBytes() / (1024.0 * 1024.0)));
+                    dbSizeVal.setText(String.format(Locale.US, "%.2f GiB (%.0f MB)", dbGiB, ov.dbSizeBytes() / (1024.0 * 1024.0)));
                     freeSsdVal.setText(String.format(Locale.US, "%.1f GiB", snap.freeSsdBytes() / (1024.0 * 1024.0 * 1024.0)));
                     long heapMb = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024L * 1024L);
                     int cores = Runtime.getRuntime().availableProcessors();
                     hardwareVal.setText(String.format(Locale.US, "%dC | %d MB", cores, heapMb));
+
+                    storageSummaryLbl.setText(String.format(Locale.US,
+                            "Cumulative ASTRA Storage: %.2f GiB / %.2f GiB Hard Ceiling (Headroom: %.2f GiB)",
+                            addGiB, hardGiB, Math.max(0.0, hardGiB - addGiB)));
+                    dbBudgetSummaryLbl.setText(String.format(Locale.US,
+                            "PostgreSQL Database Footprint: %.2f GiB / %.2f GiB Authorized DB Budget",
+                            dbGiB, dbBudgetGiB));
+                    if (fTableBytes >= 0 && fIndexBytes >= 0) {
+                        dbBreakdownLbl.setText(String.format(Locale.US,
+                                "stellar_sources Table: %.0f MB  |  Indexes: %.0f MB  |  Checkpoints: %s  |  Last Activity: %s",
+                                fTableBytes / (1024.0 * 1024.0), fIndexBytes / (1024.0 * 1024.0),
+                                fCheckpoints >= 0 ? String.valueOf(fCheckpoints) : "N/A", fLastCp));
+                    }
+                    double pct50m = Math.min(1.0, ov.totalStellarSources() / 50_000_000.0);
+                    horizonProgressBar.setProgress(pct50m);
+                    ingestionProgressLbl.setText(String.format(Locale.US,
+                            "HORIZON 50M Milestone: %,d / 50,000,000 committed (%.2f%%)",
+                            ov.totalStellarSources(), pct50m * 100.0));
+
                     storageBar.setProgress(Math.min(1.0, (double) snap.additionalUsedBytes() / snap.hardLimitBytes()));
                     dbBudgetBar.setProgress(Math.min(1.0, (double) ov.dbSizeBytes() / StorageQuotaManager.DEFAULT_DB_BUDGET_BYTES));
 
@@ -253,17 +316,17 @@ public final class PrecisionIntelligenceView extends ScrollPane {
         f.setStyle("-fx-font-size: 10px; -fx-text-fill: #64748B;");
         VBox box = new VBox(4, t, valueLbl, f);
         box.setPadding(new Insets(12));
-        box.setStyle("-fx-background-color: #0D1424; -fx-border-color: #1E293B; -fx-border-radius: 8; -fx-background-radius: 8;");
+        box.setStyle("-fx-background-color: #090B12; -fx-border-color: #1C2230; -fx-border-radius: 8; -fx-background-radius: 8;");
         HBox.setHgrow(box, Priority.ALWAYS);
         return box;
     }
 
     private static VBox panelBox(String title) {
         Label t = new Label(title);
-        t.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #93C5FD;");
+        t.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #F5C76B;");
         VBox box = new VBox(8, t);
         box.setPadding(new Insets(14));
-        box.setStyle("-fx-background-color: #0D1424; -fx-border-color: #1E293B; -fx-border-radius: 8; -fx-background-radius: 8;");
+        box.setStyle("-fx-background-color: #090B12; -fx-border-color: #1C2230; -fx-border-radius: 8; -fx-background-radius: 8;");
         return box;
     }
 }

@@ -199,7 +199,7 @@ public class DashboardView extends VBox {
         VBox hero = new VBox(10);
         hero.getStyleClass().add("nexus-card-featured");
 
-        Label title = new Label("ASTRA COSMOS — MULTI-OBSERVATORY RESEARCH COMMAND");
+        Label title = new Label("ASTRA PRECISION — TRANSIT ANALYSIS DASHBOARD");
         title.setStyle("-fx-text-fill: #F5C76B; -fx-font-size: 13px; -fx-font-weight: bold; -fx-letter-spacing: 1.1px;");
 
         FlowPane telemetry = new FlowPane(18, 6,

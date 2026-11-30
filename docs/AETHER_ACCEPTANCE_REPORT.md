@@ -1,0 +1,20 @@
+# ASTRA PHASE 6G: AETHER — Acceptance Report
+
+## 1. Resolution of All 17 User-Identified Deficiencies
+1. **True NEXUS Homepage**: Implemented `NexusHomeView` (`HOME -> NEXUS Home`) with hero ELYSIAN wordmark, universal astronomical search, 5 live metric cards, 8 procedural workspace cards, and recent PostgreSQL activity (`aether_nexus_home.png`). Moved transit dashboard to `Analysis Dashboard` (`aether_precision_dashboard.png`).
+2. **Larger Sidebar Wordmark**: Increased sidebar `ELYSIAN SIGNATURE` wordmark to `162px` (`248px` sidebar width) with `collapseBtn` preserving clean collapse behavior.
+3. **Prominent Workspace Identities**: Added division-branded `ELYSIAN` wordmark + division title + tagline in every workspace header.
+4. **Reduced UI Density**: Organized sidebar into 5 logical categories (`HOME`, `SCIENTIFIC ANALYSIS`, `ASTRONOMICAL EXPLORATION`, `RESEARCH INFRASTRUCTURE`, `SYSTEM`), structured `SettingsView` into 5 cards, and collapsed the `ResultsExportView` audit log by default.
+5. **Scientific Table Readability**: Fixed `.table-cell` / `.table-cell .text` explicit `#EDF2F7` / `#FFFFFF` contrast and transparent `:empty` rows in `astra-dark.css` (`aether_planet_explorer_table.png`, `aether_horizon.png`).
+6. **ORBITAL Planetary Graphics**: Upgraded `ProceduralPlanetRenderer` (`LOW 512px/64div`, `MEDIUM 1024px/128div`, `HIGH 2048px/160div`, tangent-space RGB normal maps, deterministic craters/continents/vortices, rotating cloud shell) and `OrbitalPlanetView3D` (side-angled `PointLight` terminator, `AmbientLight(14,18,28)`, `specularPower=64.0`) — verified in `aether_orbital_rocky_world.png`, `aether_orbital_terrestrial_world.png`, `aether_orbital_gas_giant.png`, `aether_orbital_neptune_like.png`, and `aether_orbital_high_quality.png`.
+7. **Truncated Info Panel Labels**: Fixed `PlanetaryInfoPanel` unit labels (`Radius: R⊕`, `Mass: M⊕`, `Dist: pc`, `Temp: K`) with `minWidth(USE_PREF_SIZE)` and tooltips.
+8. **OBSERVATORY Results Layout**: Reconstructed `ObservatoryWorkspaceView` into a responsive vertical/horizontal `SplitPane` (`minHeight(230)` results table, search-within-results, `Expand Results` / `Expand Viewer` / `Default Split`, and `SELECTED OBSERVATION PRODUCT` card — `aether_observatory_results.png`).
+9. **SPECTRA Provenance & Error Bars**: Audited `SpectraArchiveService` (curated digitized literature summaries explicitly labeled `PUBLISHED LITERATURE SUMMARY` vs `NATIVE 1D FITS (x1d)`) and replaced `LineChart` with a `Canvas` scientific plotter rendering vertical `±1σ` error bars (`aether_spectra_uncertainties.png`).
+10. **Phase-Folded Scatter Plot**: Replaced zigzag connecting lines in `TransitDetectionView` with translucent scatter observations + 32-bin phase-binned means + BLS box model (`aether_transit_scatter.png`).
+11. **Discrete BLS Candidate Peaks**: Removed polygonal connecting lines between candidate peaks; rendered standalone markers with tooltips (`aether_transit_scatter.png`).
+12. **Context-Aware Workspace Headers**: Restricted the 7-stage transit pipeline stepper and transit action buttons strictly to `SCIENTIFIC ANALYSIS` (`indices 1..7`).
+13. **Unused Blank Regions**: Collapsed `ResultsExportView` audit log into a `TitledPane` and eliminated blank table gridlines across empty rows.
+14. **HORIZON Storage Budget Consistency**: Eliminated stale `3 GiB` label; unified `PrecisionIntelligenceView` around `StorageQuotaManager.DEFAULT_DB_BUDGET_BYTES` (`9.00 GiB`) and `25.00 GiB` ceiling with live table/index breakdown and 50M progress bar (`aether_horizon.png`).
+15. **Centralized Application Version**: Created `AstraVersion` (`ASTRA v1.0.0 • AETHER`), removing outdated `NEXUS 4G` and `COSMOS` labels.
+16. **Performance Overlay Investigation**: Verified via full recursive codebase grep that ASTRA owns zero FPS/GPU performance overlays; clipped top-edge stats in user screenshots originate from external system software (e.g., NVIDIA App / GeForce Experience HUD).
+17. **Root Launcher Fix**: Created verified repository-root `C:\astra\launch-astra.cmd` (with `scripts\launch-astra.cmd` forwarding to it) and tested from a fresh `cmd.exe` session.
